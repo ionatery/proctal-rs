@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
   "description": "Overlay window: only the commands it calls.",
-  "windows": ["overlay"],
+  "windows": [
+    "overlay"
+  ],
   "permissions": [
     "allow-perform",
     "allow-subscribe-events",

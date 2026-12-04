@@ -16,6 +16,16 @@ const COMMANDS: &[&str] = &[
     "set_editor_focus",
     "hide_overlay",
     "show_main_window",
+    "list_devices",
+    "list_documents",
+    "import_document",
+    "save_document",
+    "delete_document",
+    "list_history",
+    "delete_history",
+    "clear_history",
+    "permission_status",
+    "request_permission",
 ];
 
 fn main() {

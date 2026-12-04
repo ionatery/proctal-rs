@@ -3,11 +3,11 @@
 
 mod commands;
 mod hotkeys;
+mod hub;
 mod logging;
-mod m05_shim; // TEMPORARY: delete at M2 when the engine lands.
-mod prefs;
 mod security;
 mod state;
+mod tray;
 mod windows;
 
 use std::sync::Arc;
@@ -23,6 +23,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(hotkeys::plugin())
         .invoke_handler(tauri::generate_handler![
             commands::perform,
@@ -39,6 +40,16 @@ pub fn run() {
             commands::set_editor_focus,
             commands::hide_overlay,
             commands::show_main_window,
+            commands::list_devices,
+            commands::list_documents,
+            commands::import_document,
+            commands::save_document,
+            commands::delete_document,
+            commands::list_history,
+            commands::delete_history,
+            commands::clear_history,
+            commands::permission_status,
+            commands::request_permission,
         ])
         .setup(|app| {
             let guard = logging::init(app.handle());
@@ -50,7 +61,10 @@ pub fn run() {
             app.manage(state.clone());
 
             windows::create_all(app.handle(), state.reduce_transparency())?;
-            hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys);
+            if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
+                tracing::warn!(error = %e, "hotkeys not fully registered");
+            }
+            tray::create(app.handle())?;
 
             // macOS-only work is deferred (NSPanel overlay, activation policy, vibrancy).
             #[cfg(target_os = "macos")]

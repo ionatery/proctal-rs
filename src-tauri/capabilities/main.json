@@ -2,15 +2,30 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
   "description": "Main window: only the commands it calls.",
-  "windows": ["main"],
+  "windows": [
+    "main"
+  ],
   "permissions": [
+    "allow-perform",
+    "allow-subscribe-events",
+    "allow-subscribe-phase",
+    "allow-subscribe-levels",
     "allow-get-prefs",
     "allow-set-prefs",
     "allow-secret-set",
     "allow-secret-has",
     "allow-test-connection",
     "allow-open-link",
-    "allow-subscribe-phase",
+    "allow-list-devices",
+    "allow-list-documents",
+    "allow-import-document",
+    "allow-save-document",
+    "allow-delete-document",
+    "allow-list-history",
+    "allow-delete-history",
+    "allow-clear-history",
+    "allow-permission-status",
+    "allow-request-permission",
     "core:window:allow-start-dragging"
   ]
 }

@@ -1,33 +1,96 @@
-//! Global shortcuts. M0.5 registers only show/hide; the other four arrive with the engine.
+//! Global shortcuts: the five from `prefs.hotkeys`, each forwarded to the engine or window code.
 
-use proctal_core::HotkeyMap;
-use tauri::{AppHandle, Wry};
+use std::sync::Arc;
+
+use proctal_core::{HotkeyMap, UserAction};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::state::AppState;
 use crate::windows;
 
-pub fn plugin() -> tauri::plugin::TauriPlugin<Wry> {
-    tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
-                windows::toggle_overlay(app);
-            }
-        })
-        .build()
+#[derive(Clone, Copy)]
+enum Hotkey {
+    ShowHide,
+    Listen,
+    Answer,
+    Capture,
+    Practice,
 }
 
-/// (Re)registers shortcuts from preferences. Failures (taken by another app, bad string)
-/// are logged, never fatal.
-pub fn apply(app: &AppHandle, map: &HotkeyMap) {
+impl Hotkey {
+    fn label(self) -> &'static str {
+        match self {
+            Hotkey::ShowHide => "show/hide",
+            Hotkey::Listen => "listen",
+            Hotkey::Answer => "answer",
+            Hotkey::Capture => "capture",
+            Hotkey::Practice => "practice",
+        }
+    }
+
+    fn run(self, app: &AppHandle) {
+        if matches!(self, Hotkey::ShowHide) {
+            windows::toggle_overlay(app);
+            return;
+        }
+        let state = app.state::<Arc<AppState>>().inner().clone();
+        match self {
+            Hotkey::ShowHide => {}
+            Hotkey::Listen => state.perform(UserAction::ToggleListening),
+            Hotkey::Answer => state.perform(UserAction::Answer { typed: None }),
+            Hotkey::Practice => state.perform(UserAction::StartPractice { count: None, mix: None }),
+            Hotkey::Capture => {
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = crate::commands::capture_into_engine(&state).await {
+                        tracing::warn!(error = %e, "hotkey capture failed");
+                    }
+                });
+            }
+        }
+    }
+}
+
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri_plugin_global_shortcut::Builder::new().build()
+}
+
+/// Replaces all registered shortcuts with `map`. Every shortcut is attempted; failures are
+/// named in the returned error (the caller restores the previous map when saving).
+pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
         tracing::warn!(error = %e, "unregister_all failed");
     }
-    if let Some(acc) = map.show_hide.as_deref().filter(|s| !s.trim().is_empty()) {
-        match gs.register(acc) {
-            Ok(()) => tracing::info!(accelerator = acc, "registered show/hide hotkey"),
-            Err(e) => tracing::warn!(accelerator = acc, error = %e, "show/hide hotkey not registered"),
+    let entries = [
+        (Hotkey::ShowHide, &map.show_hide),
+        (Hotkey::Listen, &map.listen),
+        (Hotkey::Answer, &map.answer),
+        (Hotkey::Capture, &map.capture),
+        (Hotkey::Practice, &map.practice),
+    ];
+    let mut failed = Vec::new();
+    for (key, acc) in entries {
+        let Some(acc) = acc.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+        let result = gs.on_shortcut(acc, move |app, _shortcut, event| {
+            if event.state() == ShortcutState::Pressed {
+                key.run(app);
+            }
+        });
+        match result {
+            Ok(()) => tracing::info!(accelerator = acc, action = key.label(), "registered hotkey"),
+            Err(e) => {
+                tracing::warn!(accelerator = acc, action = key.label(), error = %e, "hotkey not registered");
+                failed.push(format!("{acc} ({})", key.label()));
+            }
         }
     }
-    // TODO(M2): listen, answer, capture, practice.
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "Couldn't register {}: another app may already use that shortcut. Choose a different one.",
+            failed.join(", ")
+        ))
+    }
 }
