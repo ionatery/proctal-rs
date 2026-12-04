@@ -368,8 +368,8 @@ async fn gated_audio_commit_and_transcription_events() {
         h.send(t, 0.0); // silence: only the last three survive as pre-roll
     }
     h.send(50, 0.2);
-    for t in 60..65 {
-        h.send(t, 0.0); // 500 ms hangover
+    for t in 60..67 {
+        h.send(t, 0.0); // 700 ms hangover
     }
     let mut tags = Vec::new();
     loop {
@@ -379,7 +379,15 @@ async fn gated_audio_commit_and_transcription_events() {
             other => panic!("unexpected {other:?}"),
         }
     }
-    assert_eq!(tags, vec![3, 4, 5, 50, 60, 61, 62, 63, 64]);
+    assert_eq!(tags, vec![3, 4, 5, 50, 60, 61, 62, 63, 64, 65, 66]);
+    // The committed ack reserves the item's place before any text exists.
+    assert_eq!(
+        h.event().await,
+        Some(TranscriptionEvent::Partial {
+            item_id: "item-1".into(),
+            text: String::new()
+        })
+    );
     assert_eq!(
         h.event().await,
         Some(TranscriptionEvent::Partial {

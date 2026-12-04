@@ -55,6 +55,13 @@ impl TranscriptBuffer {
         }
         let key = (speaker, item_id.clone());
         let text = text.trim();
+        if text.is_empty() && !is_final {
+            // Reserve the item's place (ids follow item order) without showing anything yet.
+            if !self.index.contains_key(&key) {
+                self.insert_turn(speaker, key, now_ms);
+            }
+            return None;
+        }
         if filter::is_noise(text, language) {
             if !is_final {
                 return None;
@@ -69,23 +76,7 @@ impl TranscriptBuffer {
         }
         let id = match self.index.get(&key) {
             Some(id) => *id,
-            None => {
-                let id = self.next_id;
-                self.next_id += 1;
-                self.index.insert(key, id);
-                self.turns.push(CaptionTurn {
-                    id,
-                    speaker,
-                    text: String::new(),
-                    is_final: false,
-                    started_at_ms: now_ms,
-                });
-                if self.turns.len() > MAX_TURNS {
-                    let dropped = self.turns.remove(0);
-                    self.index.retain(|_, v| *v != dropped.id);
-                }
-                id
-            }
+            None => self.insert_turn(speaker, key, now_ms),
         };
         let turn = self.turns.iter_mut().find(|t| t.id == id)?;
         if turn.is_final {
@@ -97,6 +88,24 @@ impl TranscriptBuffer {
         turn.text = text.to_string();
         turn.is_final = is_final;
         Some(turn.clone())
+    }
+
+    fn insert_turn(&mut self, speaker: Speaker, key: (Speaker, String), now_ms: i64) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.index.insert(key, id);
+        self.turns.push(CaptionTurn {
+            id,
+            speaker,
+            text: String::new(),
+            is_final: false,
+            started_at_ms: now_ms,
+        });
+        if self.turns.len() > MAX_TURNS {
+            let dropped = self.turns.remove(0);
+            self.index.retain(|_, v| *v != dropped.id);
+        }
+        id
     }
 
     /// Non-empty turns in arrival order.
@@ -279,6 +288,23 @@ mod tests {
             .accept(Speaker::Interviewer, &partial("i1", "late"), 40, EN)
             .is_none());
         assert_eq!(b.snapshot().len(), 1);
+    }
+
+    /// Regression: an item that completes without deltas used to get its turn id only when its
+    /// final arrived, i.e. after a newer item's partial, so it rendered below it.
+    #[test]
+    fn reserved_slot_keeps_item_order_when_the_older_item_finalizes_last() {
+        let mut b = TranscriptBuffer::new();
+        let s = Speaker::Interviewer;
+        assert!(b.accept(s, &partial("a", ""), 1, EN).is_none()); // committed(a)
+        assert!(b.accept(s, &partial("b", ""), 2, EN).is_none()); // committed(b)
+        let pb = b.accept(s, &partial("b", "Please solve"), 3, EN).unwrap();
+        let fa = b
+            .accept(s, &fin("a", "What is the derivative"), 4, EN)
+            .unwrap();
+        assert!(fa.id < pb.id);
+        let ids: Vec<_> = b.snapshot().iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![fa.id, pb.id]);
     }
 
     #[test]

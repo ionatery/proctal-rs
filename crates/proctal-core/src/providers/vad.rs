@@ -1,6 +1,6 @@
 //! Local speech gate in front of the realtime socket. Silence is never sent (it is billed);
 //! the last 300 ms before speech starts are replayed so soft word onsets survive, speech is
-//! followed by 500 ms of hangover, then the buffer is committed. A segment is also committed
+//! followed by 700 ms of hangover, then the buffer is committed. A segment is also committed
 //! after 25 s of continuous speech so a monologue still produces captions.
 
 use std::collections::VecDeque;
@@ -12,12 +12,12 @@ use crate::AudioFrame;
 /// Silence kept and replayed ahead of speech onset.
 pub const PRE_ROLL_MS: u32 = 300;
 /// Silence still sent after speech ends before the commit.
-pub const HANGOVER_MS: u32 = 500;
+pub const HANGOVER_MS: u32 = 700;
 /// Longest segment before a forced commit.
 pub const MAX_SEGMENT_MS: u32 = 25_000;
 /// Linear RMS (0.0..=1.0) at or above which a frame counts as speech. Loopback audio is
 /// digitally silent when nothing plays, so this can sit near the noise floor.
-pub const DEFAULT_THRESHOLD: f32 = 0.003;
+pub const DEFAULT_THRESHOLD: f32 = 0.0012;
 /// Floor for a microphone, which always carries room tone and hiss.
 pub const MIC_THRESHOLD: f32 = 0.008;
 /// The gate opens at this multiple of the measured noise floor (never below the base threshold).
@@ -201,16 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn hangover_is_500ms_then_commit() {
+    fn hangover_is_700ms_then_commit() {
         let mut g = SpeechGate::default();
         g.push(&loud(1));
-        for i in 0..4 {
+        for i in 0..6 {
             let out = g.push(&quiet(10 + i));
             assert_eq!(tags(&out), vec![Some(10 + i)]);
             assert!(g.is_active());
         }
-        let out = g.push(&quiet(14));
-        assert_eq!(tags(&out), vec![Some(14), None]);
+        let out = g.push(&quiet(16));
+        assert_eq!(tags(&out), vec![Some(16), None]);
         assert!(!g.is_active());
         assert!(!g.has_uncommitted());
         // Silence after the commit is gated again.
@@ -221,11 +221,11 @@ mod tests {
     fn speech_inside_hangover_resets_it() {
         let mut g = SpeechGate::default();
         g.push(&loud(1));
-        for _ in 0..4 {
+        for _ in 0..6 {
             g.push(&quiet(2));
         }
         assert_eq!(tags(&g.push(&loud(3))), vec![Some(3)]);
-        for _ in 0..4 {
+        for _ in 0..6 {
             assert!(!g.push(&quiet(4)).contains(&GateOut::Commit));
         }
         assert!(g.push(&quiet(5)).contains(&GateOut::Commit));
@@ -254,6 +254,28 @@ mod tests {
             }
         }
         assert_eq!(commits, vec![249, 499]);
+    }
+
+    /// Regression: speech played at a low system volume sits at rms 0.0012..0.006 with soft
+    /// syllables below the old 0.003 gate; 500 ms of those split "What is the derivative of x"
+    /// into two segments mid-sentence (a probe on real loopback audio showed commit after
+    /// "What is the" and a second item starting at "of").
+    #[test]
+    fn quiet_speech_stays_in_one_segment() {
+        let mut g = SpeechGate::default();
+        let mut commits = 0;
+        // loud, then nine soft frames (rms 0.0015, below the old gate), then loud again.
+        for rms in [
+            0.004, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.0015, 0.004,
+        ] {
+            commits += g
+                .push(&frame(1, rms))
+                .iter()
+                .filter(|o| **o == GateOut::Commit)
+                .count();
+        }
+        assert_eq!(commits, 0);
+        assert!(g.is_active());
     }
 
     #[test]
