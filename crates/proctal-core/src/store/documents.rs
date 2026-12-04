@@ -13,7 +13,9 @@ pub struct DocumentsStore {
 
 impl DocumentsStore {
     pub fn new(dir: impl AsRef<Path>) -> Self {
-        Self { path: dir.as_ref().join("documents.json") }
+        Self {
+            path: dir.as_ref().join("documents.json"),
+        }
     }
 
     pub fn load(&self) -> Result<Vec<ContextDocument>> {
@@ -32,7 +34,8 @@ impl DocumentsStore {
     }
 
     pub fn save(&self, docs: &[ContextDocument]) -> Result<()> {
-        let json = serde_json::to_vec_pretty(docs).map_err(|e| storage_err("encode documents", e))?;
+        let json =
+            serde_json::to_vec_pretty(docs).map_err(|e| storage_err("encode documents", e))?;
         write_atomic(&self.path, &json)
     }
 
@@ -61,7 +64,13 @@ impl DocumentsStore {
             Some(id) => (id, imported_at),
             None => (Uuid::new_v4(), super::now_ms()),
         };
-        let doc = ContextDocument { id, title, kind, text, imported_at };
+        let doc = ContextDocument {
+            id,
+            title,
+            kind,
+            text,
+            imported_at,
+        };
         let docs = self.upsert(doc.clone())?;
         Ok((doc, docs))
     }
@@ -80,7 +89,13 @@ mod tests {
     use crate::DocKind;
 
     fn doc(title: &str) -> ContextDocument {
-        ContextDocument { id: Uuid::new_v4(), title: title.into(), kind: DocKind::Resume, text: "text".into(), imported_at: 1 }
+        ContextDocument {
+            id: Uuid::new_v4(),
+            title: title.into(),
+            kind: DocKind::Resume,
+            text: "text".into(),
+            imported_at: 1,
+        }
     }
 
     #[test]
@@ -102,9 +117,13 @@ mod tests {
     fn save_input_assigns_id_and_time_only_when_creating() {
         let dir = tempfile::tempdir().unwrap();
         let s = DocumentsStore::new(dir.path());
-        let (a, all) = s.save_input(None, "t".into(), DocKind::Notes, "x".into(), 0).unwrap();
+        let (a, all) = s
+            .save_input(None, "t".into(), DocKind::Notes, "x".into(), 0)
+            .unwrap();
         assert!(a.imported_at > 0 && all.len() == 1);
-        let (b, all) = s.save_input(Some(a.id), "t2".into(), DocKind::Notes, "y".into(), 5).unwrap();
+        let (b, all) = s
+            .save_input(Some(a.id), "t2".into(), DocKind::Notes, "y".into(), 5)
+            .unwrap();
         assert_eq!((b.id, b.imported_at, all.len()), (a.id, 5, 1));
         assert_eq!(s.load().unwrap()[0].title, "t2");
     }

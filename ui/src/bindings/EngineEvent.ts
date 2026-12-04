@@ -6,4 +6,4 @@ import type { PracticeEvent } from "./PracticeEvent";
 import type { ProctalError } from "./ProctalError";
 import type { Speaker } from "./Speaker";
 
-export type EngineEvent = { "kind": "Caption", "data": CaptionTurn } | { "kind": "Answer", "data": AnswerChunk } | { "kind": "Practice", "data": PracticeEvent } | { "kind": "Images", "data": Array<AttachmentThumb> } | { "kind": "Reconnecting", "data": { speaker: Speaker, attempt: number, } } | { "kind": "Clipboard", "data": string } | { "kind": "Error", "data": ProctalError };
+export type EngineEvent = { "kind": "Caption", "data": CaptionTurn } | { "kind": "Answer", "data": AnswerChunk } | { "kind": "Practice", "data": PracticeEvent } | { "kind": "Images", "data": Array<AttachmentThumb> } | { "kind": "Suggestions", "data": { answer_id: number, items: Array<string>, } } | { "kind": "Reconnecting", "data": { speaker: Speaker, attempt: number, } } | { "kind": "Clipboard", "data": string } | { "kind": "Error", "data": ProctalError };

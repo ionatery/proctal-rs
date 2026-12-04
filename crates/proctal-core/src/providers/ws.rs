@@ -33,12 +33,15 @@ pub fn install_crypto_provider() {
 /// TLS config shared by the WebSocket: the OS verifier (same one reqwest uses), so corporate
 /// roots installed in the system store work for both.
 fn tls_config() -> Result<Arc<rustls::ClientConfig>> {
-    static CONFIG: OnceLock<std::result::Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
+    static CONFIG: OnceLock<std::result::Result<Arc<rustls::ClientConfig>, String>> =
+        OnceLock::new();
     install_crypto_provider();
     CONFIG
         .get_or_init(|| {
             use rustls_platform_verifier::ConfigVerifierExt;
-            rustls::ClientConfig::with_platform_verifier().map(Arc::new).map_err(|e| e.to_string())
+            rustls::ClientConfig::with_platform_verifier()
+                .map(Arc::new)
+                .map_err(|e| e.to_string())
         })
         .clone()
         .map_err(|e| ProctalError::Network(format!("TLS setup failed: {e}")))
@@ -76,7 +79,9 @@ fn is_first_event(text: &str) -> Result<bool> {
 
 /// Builds the WebSocket upgrade request with the (sensitive-marked) auth header.
 pub(crate) fn auth_request(url: &str, provider: ProviderKind, key: &str) -> Result<Request<()>> {
-    let mut req = url.into_client_request().map_err(|e| ProctalError::Network(e.to_string()))?;
+    let mut req = url
+        .into_client_request()
+        .map_err(|e| ProctalError::Network(e.to_string()))?;
     let (name, value) = auth_header(provider, key);
     let mut hv = HeaderValue::from_str(&value)
         .map_err(|_| ProctalError::Network("the API key contains invalid characters".into()))?;
@@ -92,7 +97,9 @@ pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub(crate) async fn open_socket(req: Request<()>, per_try: Duration) -> Result<WsStream> {
     #[cfg(not(test))]
     if req.uri().scheme_str() != Some("wss") {
-        return Err(ProctalError::InvalidEndpoint("realtime needs a wss address".into()));
+        return Err(ProctalError::InvalidEndpoint(
+            "realtime needs a wss address".into(),
+        ));
     }
     let connector = Connector::Rustls(tls_config()?);
     let host = req
@@ -102,9 +109,10 @@ pub(crate) async fn open_socket(req: Request<()>, per_try: Duration) -> Result<W
         .to_owned();
     let port = req.uri().port_u16().unwrap_or(443);
     let tcp = crate::net::connect_tcp(&host, port, per_try).await?;
-    let (ws, _resp) = tokio_tungstenite::client_async_tls_with_config(req, tcp, None, Some(connector))
-        .await
-        .map_err(map_ws_err)?;
+    let (ws, _resp) =
+        tokio_tungstenite::client_async_tls_with_config(req, tcp, None, Some(connector))
+            .await
+            .map_err(map_ws_err)?;
     Ok(ws)
 }
 
@@ -147,10 +155,18 @@ pub(crate) fn map_ws_err(e: WsError) -> ProctalError {
             let body = resp
                 .body()
                 .as_ref()
-                .map(|b| String::from_utf8_lossy(b).chars().take(200).collect::<String>())
+                .map(|b| {
+                    String::from_utf8_lossy(b)
+                        .chars()
+                        .take(200)
+                        .collect::<String>()
+                })
                 .unwrap_or_default();
             let message = if body.trim().is_empty() {
-                resp.status().canonical_reason().unwrap_or("request rejected").to_owned()
+                resp.status()
+                    .canonical_reason()
+                    .unwrap_or("request rejected")
+                    .to_owned()
             } else {
                 body
             };
@@ -177,7 +193,11 @@ mod tests {
     #[test]
     fn urls() {
         assert_eq!(
-            realtime_url(&conn(ProviderKind::Azure, "https://a.services.ai.azure.com/openai/v1")).unwrap(),
+            realtime_url(&conn(
+                ProviderKind::Azure,
+                "https://a.services.ai.azure.com/openai/v1"
+            ))
+            .unwrap(),
             "wss://a.services.ai.azure.com/openai/v1/realtime?intent=transcription"
         );
         assert_eq!(

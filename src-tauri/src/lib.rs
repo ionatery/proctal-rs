@@ -1,15 +1,18 @@
 //! Proctal desktop shell: a thin adapter between the webviews and `proctal-core`.
 //! No business logic lives here (PLAN section 3).
 
+mod adjust;
 mod commands;
+mod geometry;
 mod glass;
 mod hotkeys;
 mod hub;
+mod images;
 mod logging;
 mod security;
+mod shell;
 mod state;
 mod tray;
-mod shell;
 
 use std::sync::Arc;
 
@@ -18,9 +21,10 @@ use tauri::Manager;
 pub fn run() {
     proctal_core::providers::ws::install_crypto_provider();
     // Must be the first plugin: a second launch shows the first instance's main window.
-    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-        shell::show_main(app);
-    }));
+    let builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            shell::show_main(app);
+        }));
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
     let builder = builder
@@ -54,7 +58,13 @@ pub fn run() {
             commands::clear_history,
             commands::permission_status,
             commands::request_permission,
+            commands::set_overlay_opacity,
+            commands::pick_documents,
+            commands::show_context_menu,
+            commands::get_image_bytes,
+            commands::reorder_images,
         ])
+        .on_menu_event(|app, ev| commands::on_menu_event(app, ev.id().as_ref()))
         .setup(|app| {
             let guard = logging::init(app.handle());
             app.manage(guard);
@@ -69,6 +79,7 @@ pub fn run() {
             shell::mac_init_policy(app.handle());
 
             shell::create_all(app.handle(), state.reduce_transparency())?;
+            shell::restore_overlay_bounds(app.handle(), state.prefs_snapshot().overlay_bounds);
             if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
                 tracing::warn!(error = %e, "hotkeys not fully registered");
             }

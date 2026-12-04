@@ -1,4 +1,4 @@
-//! Global shortcuts: the five from `prefs.hotkeys`, each forwarded to the engine or window code.
+//! Global shortcuts: the six from `prefs.hotkeys`, each forwarded to the engine or window code.
 
 use std::sync::Arc;
 
@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::state::AppState;
-use crate::shell;
+use crate::{adjust, shell};
 
 #[derive(Clone, Copy)]
 enum Hotkey {
@@ -16,6 +16,7 @@ enum Hotkey {
     Answer,
     Capture,
     Practice,
+    AdjustOverlay,
 }
 
 impl Hotkey {
@@ -26,20 +27,25 @@ impl Hotkey {
             Hotkey::Answer => "answer",
             Hotkey::Capture => "capture",
             Hotkey::Practice => "practice",
+            Hotkey::AdjustOverlay => "adjust overlay",
         }
     }
 
     fn run(self, app: &AppHandle) {
-        if matches!(self, Hotkey::ShowHide) {
-            shell::toggle_overlay(app);
-            return;
+        match self {
+            Hotkey::ShowHide => return shell::toggle_overlay(app),
+            Hotkey::AdjustOverlay => return adjust::toggle(app),
+            _ => {}
         }
         let state = app.state::<Arc<AppState>>().inner().clone();
         match self {
-            Hotkey::ShowHide => {}
+            Hotkey::ShowHide | Hotkey::AdjustOverlay => {}
             Hotkey::Listen => state.perform(UserAction::ToggleListening),
             Hotkey::Answer => state.perform(UserAction::Answer { typed: None }),
-            Hotkey::Practice => state.perform(UserAction::StartPractice { count: None, mix: None }),
+            Hotkey::Practice => state.perform(UserAction::StartPractice {
+                count: None,
+                mix: None,
+            }),
             Hotkey::Capture => {
                 tauri::async_runtime::spawn(async move {
                     if let Err(e) = crate::commands::capture_into_engine(&state).await {
@@ -58,6 +64,8 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 /// Replaces all registered shortcuts with `map`. Every shortcut is attempted; failures are
 /// named in the returned error (the caller restores the previous map when saving).
 pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
+    // unregister_all below would drop the adjust keys without telling the overlay.
+    adjust::exit(app);
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
         tracing::warn!(error = %e, "unregister_all failed");
@@ -68,10 +76,13 @@ pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
         (Hotkey::Answer, &map.answer),
         (Hotkey::Capture, &map.capture),
         (Hotkey::Practice, &map.practice),
+        (Hotkey::AdjustOverlay, &map.adjust_overlay),
     ];
     let mut failed = Vec::new();
     for (key, acc) in entries {
-        let Some(acc) = acc.as_deref().map(str::trim).filter(|s| !s.is_empty()) else { continue };
+        let Some(acc) = acc.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
         let result = gs.on_shortcut(acc, move |app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
                 key.run(app);

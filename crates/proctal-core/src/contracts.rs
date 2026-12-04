@@ -304,7 +304,9 @@ pub enum SessionPhase {
 pub enum UserAction {
     ToggleListening,
     /// Answer the assembled question, or `typed` if given.
-    Answer { typed: Option<String> },
+    Answer {
+        typed: Option<String>,
+    },
     /// Answer about the attached images.
     AnswerImages,
     /// Cancel whatever is in flight (answer, scoring, connection).
@@ -313,7 +315,9 @@ pub enum UserAction {
     #[serde(skip)]
     #[ts(skip)]
     AddImage(Bytes),
-    RemoveImage { id: Uuid },
+    RemoveImage {
+        id: Uuid,
+    },
     ClearImages,
     ClearTranscript,
     /// `count` questions (default 5), grounded in résumé + JD. `mix`: category weights 0..=10
@@ -328,7 +332,9 @@ pub enum UserAction {
     EndPractice,
     CopyAnswer,
     /// Ask a follow-up about the current answer; the previous Q/A turns are kept as context.
-    FollowUp { text: String },
+    FollowUp {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -371,7 +377,9 @@ pub enum ProctalError {
     PermissionDenied(Permission),
     #[error("System audio is silent. Allow audio capture for Proctal in System Settings › Privacy & Security, then restart listening.")]
     SilentSystemAudio,
-    #[error("The endpoint isn't allowed: {0}. Use an https Azure OpenAI or api.openai.com address.")]
+    #[error(
+        "The endpoint isn't allowed: {0}. Use an https Azure OpenAI or api.openai.com address."
+    )]
     InvalidEndpoint(String),
     #[error("Couldn't reach the provider: {0}. Check your connection and endpoint.")]
     Network(String),
@@ -385,7 +393,9 @@ pub enum ProctalError {
     Import(String),
     #[error("Couldn't capture the screen: {0}. Paste or drop an image instead.")]
     Capture(String),
-    #[error("There's nothing to answer yet. Type a question, or listen until the interviewer asks one.")]
+    #[error(
+        "There's nothing to answer yet. Type a question, or listen until the interviewer asks one."
+    )]
     NothingToAnswer,
     #[error("No answer was captured. Check that the microphone is on, then answer again.")]
     NoAnswerCaptured,
@@ -473,7 +483,10 @@ pub struct Usage {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnswerEvent {
     Delta(String),
-    Done { usage: Option<Usage>, tier: Option<String> },
+    Done {
+        usage: Option<Usage>,
+        tier: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -616,7 +629,9 @@ pub enum AnswerChunk {
 pub enum PracticeEvent {
     Question(PracticeQuestion),
     /// Seconds remaining in "your turn".
-    Timer { remaining_s: u16 },
+    Timer {
+        remaining_s: u16,
+    },
     Feedback(PracticeFeedback),
     Finished,
 }
@@ -636,7 +651,10 @@ pub enum EngineEvent {
         items: Vec<String>,
     },
     /// Transcription for `speaker` is reconnecting; cleared by the next Caption for it.
-    Reconnecting { speaker: Speaker, attempt: u32 },
+    Reconnecting {
+        speaker: Speaker,
+        attempt: u32,
+    },
     /// Text for the clipboard (CopyAnswer); src-tauri writes it.
     Clipboard(String),
     Error(ProctalError),

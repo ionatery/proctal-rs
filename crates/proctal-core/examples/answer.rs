@@ -19,10 +19,17 @@ struct EnvSecret(Mutex<Option<String>>);
 
 impl SecretStore for EnvSecret {
     fn get(&self, _account: &str) -> Result<Option<String>> {
-        Ok(self.0.lock().map_err(|_| ProctalError::Storage("poisoned".into()))?.clone())
+        Ok(self
+            .0
+            .lock()
+            .map_err(|_| ProctalError::Storage("poisoned".into()))?
+            .clone())
     }
     fn set(&self, _account: &str, value: Option<&str>) -> Result<()> {
-        *self.0.lock().map_err(|_| ProctalError::Storage("poisoned".into()))? = value.map(Into::into);
+        *self
+            .0
+            .lock()
+            .map_err(|_| ProctalError::Storage("poisoned".into()))? = value.map(Into::into);
         Ok(())
     }
 }
@@ -40,7 +47,11 @@ async fn main() {
 }
 
 async fn run() -> std::result::Result<(), String> {
-    let provider = match env("PROCTAL_PROVIDER").unwrap_or_default().to_lowercase().as_str() {
+    let provider = match env("PROCTAL_PROVIDER")
+        .unwrap_or_default()
+        .to_lowercase()
+        .as_str()
+    {
         "openai" => ProviderKind::OpenAi,
         _ => ProviderKind::Azure,
     };
@@ -56,12 +67,17 @@ async fn run() -> std::result::Result<(), String> {
         .and_then(|f| f.answer(&prefs))
         .map_err(|e| e.to_string())?;
 
-    let question = std::env::args().nth(1).unwrap_or_else(|| "Explain what a mutex is in two sentences.".into());
+    let question = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "Explain what a mutex is in two sentences.".into());
     let req = AnswerRequest {
         model: prefs.answer_model.clone(),
         reasoning: prefs.reasoning,
         instructions: "You are an interview practice coach. Answer concisely in Markdown.".into(),
-        messages: vec![ChatMessage { role: Role::User, text: question }],
+        messages: vec![ChatMessage {
+            role: Role::User,
+            text: question,
+        }],
         images: vec![],
         json_schema: None,
     };

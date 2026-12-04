@@ -15,10 +15,158 @@ use std::sync::{Arc, Mutex};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 
-use crate::{glass, security};
+use std::sync::atomic::AtomicU64;
+use std::time::Duration;
+
+use proctal_core::WindowBounds;
+use tauri::WebviewWindow;
+
+use crate::geometry::{clamp_to_monitors, Rect};
+use crate::state::AppState;
+use crate::{adjust, glass, security};
 
 pub const OVERLAY: &str = "overlay";
 pub const MAIN: &str = "main";
+
+/// Debounce for saving the overlay's position and size.
+const BOUNDS_DEBOUNCE: Duration = Duration::from_millis(500);
+static BOUNDS_GEN: AtomicU64 = AtomicU64::new(0);
+
+fn rect_of(w: &WebviewWindow) -> Option<Rect> {
+    let p = w.outer_position().ok()?;
+    let s = w.outer_size().ok()?;
+    Some(Rect {
+        x: p.x,
+        y: p.y,
+        w: s.width,
+        h: s.height,
+    })
+}
+
+fn monitor_rects(app: &AppHandle) -> Vec<Rect> {
+    app.available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let wa = m.work_area();
+            Rect {
+                x: wa.position.x,
+                y: wa.position.y,
+                w: wa.size.width,
+                h: wa.size.height,
+            }
+        })
+        .collect()
+}
+
+/// Puts the overlay back where the user left it, clamped onto a visible monitor. Off-screen
+/// (a monitor was unplugged) or no saved bounds: the default placement stays.
+pub fn restore_overlay_bounds(app: &AppHandle, saved: Option<WindowBounds>) {
+    let (Some(b), Some(w)) = (saved, app.get_webview_window(OVERLAY)) else {
+        return;
+    };
+    let want = Rect {
+        x: b.x,
+        y: b.y,
+        w: b.width,
+        h: b.height,
+    };
+    match clamp_to_monitors(want, &monitor_rects(app)) {
+        Some(r) => adjust::set_bounds(&w, r),
+        None => tracing::info!("saved overlay bounds are off-screen; using the default placement"),
+    }
+}
+
+/// Moves or resizes the overlay with `f(current, scale_factor)`, kept on screen.
+pub fn transform_overlay(app: &AppHandle, f: impl FnOnce(Rect, f64) -> Rect) {
+    let Some(w) = app.get_webview_window(OVERLAY) else {
+        return;
+    };
+    let Some(cur) = rect_of(&w) else { return };
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let next = clamp_to_monitors(f(cur, scale), &monitor_rects(app)).unwrap_or(cur);
+    if next != cur {
+        adjust::set_bounds(&w, next);
+    }
+}
+
+/// Saves the overlay's bounds 500 ms after the last move or resize.
+pub fn save_bounds_soon(app: &AppHandle) {
+    let gen = BOUNDS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(BOUNDS_DEBOUNCE);
+        if BOUNDS_GEN.load(Ordering::SeqCst) != gen {
+            return;
+        }
+        let Some(w) = app.get_webview_window(OVERLAY) else {
+            return;
+        };
+        if !w.is_visible().unwrap_or(false) {
+            return;
+        }
+        let Some(r) = rect_of(&w) else { return };
+        // A minimised or parked window reports far-off coordinates: not a position to keep.
+        if r.x < -10_000 || r.y < -10_000 {
+            return;
+        }
+        let Some(state) = app.try_state::<Arc<AppState>>() else {
+            return;
+        };
+        let bounds = WindowBounds {
+            x: r.x,
+            y: r.y,
+            width: r.w,
+            height: r.h,
+        };
+        if let Err(e) = state.update_prefs(|p| p.overlay_bounds = Some(bounds)) {
+            tracing::warn!(error = %e, "couldn't save the overlay bounds");
+        }
+    });
+}
+
+fn eval_all(app: &AppHandle, js: &str) {
+    for label in [OVERLAY, MAIN] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.eval(js);
+        }
+    }
+}
+
+/// Live-previews (and, with `save`, stores) the overlay opacity in every window.
+pub fn set_overlay_opacity(app: &AppHandle, value: f32, save: bool) {
+    let v = value.clamp(adjust::OPACITY_MIN, 1.0);
+    eval_all(
+        app,
+        &format!("window.dispatchEvent(new CustomEvent('proctal:opacity',{{detail:{v}}}))"),
+    );
+    if save {
+        if let Some(state) = app.try_state::<Arc<AppState>>() {
+            if let Err(e) = state.update_prefs(|p| p.overlay_opacity = v) {
+                tracing::warn!(error = %e, "couldn't save the overlay opacity");
+            }
+        }
+    }
+}
+
+/// Tells the overlay page that adjust mode started or ended (it shows the key hint).
+pub fn notify_adjust(app: &AppHandle, active: bool) {
+    if let Some(w) = app.get_webview_window(OVERLAY) {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('proctal:adjust',{{detail:{{active:{active}}}}}))"));
+    }
+}
+
+/// Re-reads the OS "reduce transparency" setting (WebKit has no media query for it).
+pub fn refresh_appearance(app: &AppHandle) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let on = state.reduce_transparency();
+    eval_all(
+        app,
+        &format!("document.documentElement.toggleAttribute('data-reduce-transparency',{on})"),
+    );
+}
 
 /// True while the question editor needs real activation.
 static EDITOR_FOCUS: AtomicBool = AtomicBool::new(false);
@@ -37,7 +185,9 @@ pub fn create_all(app: &AppHandle, reduce_transparency: bool) -> tauri::Result<(
         b = b.on_page_load(move |w, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 if reduce_transparency {
-                    let _ = w.eval("document.documentElement.setAttribute('data-reduce-transparency','')");
+                    let _ = w.eval(
+                        "document.documentElement.setAttribute('data-reduce-transparency','')",
+                    );
                 }
                 let mode = glass_cell.lock().map(|m| *m).unwrap_or(glass::NONE);
                 let _ = w.eval(format!("document.documentElement.dataset.glass='{mode}'"));
@@ -88,6 +238,16 @@ pub fn create_all(app: &AppHandle, reduce_transparency: bool) -> tauri::Result<(
         };
         if !is_overlay {
             install_main_close(&w);
+        } else {
+            let app = app.clone();
+            w.on_window_event(move |ev| {
+                if matches!(
+                    ev,
+                    tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_)
+                ) {
+                    save_bounds_soon(&app);
+                }
+            });
         }
         #[cfg(target_os = "macos")]
         if is_overlay {
@@ -104,6 +264,9 @@ fn install_main_close(w: &tauri::WebviewWindow) {
     let app = w.app_handle().clone();
     let win = w.clone();
     w.on_window_event(move |ev| {
+        if let tauri::WindowEvent::Focused(true) = ev {
+            refresh_appearance(&app);
+        }
         if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
             api.prevent_close();
             let _ = win.hide();
@@ -135,7 +298,9 @@ pub fn show_main(app: &AppHandle) {
 pub fn show_overlay(app: &AppHandle) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        let Some(w) = app2.get_webview_window(OVERLAY) else {
+            return;
+        };
         #[cfg(windows)]
         win::show_no_activate(&w);
         #[cfg(target_os = "macos")]
@@ -143,13 +308,17 @@ pub fn show_overlay(app: &AppHandle) {
         // No set_focus here, ever.
         #[cfg(not(any(windows, target_os = "macos")))]
         let _ = w.show();
+        refresh_appearance(&app2);
     });
 }
 
 pub fn hide_overlay(app: &AppHandle) {
+    adjust::exit(app);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        let Some(w) = app2.get_webview_window(OVERLAY) else {
+            return;
+        };
         EDITOR_FOCUS.store(false, Ordering::SeqCst);
         #[cfg(windows)]
         {
@@ -176,7 +345,9 @@ pub fn toggle_overlay(app: &AppHandle) {
 pub fn set_editor_focus(app: &AppHandle, focused: bool) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        let Some(w) = app2.get_webview_window(OVERLAY) else {
+            return;
+        };
         EDITOR_FOCUS.store(focused, Ordering::SeqCst);
         // Windows: toggle WS_EX_NOACTIVATE directly; never tao's set_focusable (see create_all).
         #[cfg(windows)]
@@ -208,7 +379,9 @@ mod mac {
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use tauri::{ActivationPolicy, AppHandle, WebviewWindow};
-    use tauri_nspanel::{tauri_panel, CollectionBehavior, ManagerExt, Panel, PanelLevel, StyleMask, WebviewWindowExt};
+    use tauri_nspanel::{
+        tauri_panel, CollectionBehavior, ManagerExt, Panel, PanelLevel, StyleMask, WebviewWindowExt,
+    };
 
     use super::OVERLAY;
 
@@ -270,7 +443,9 @@ mod mac {
     /// Spotlight pattern: the panel may become key only while the editor needs typing.
     pub fn set_key(app: &AppHandle, focused: bool) {
         CAN_KEY.store(focused, Ordering::SeqCst);
-        let Ok(p) = app.get_webview_panel(OVERLAY) else { return };
+        let Ok(p) = app.get_webview_panel(OVERLAY) else {
+            return;
+        };
         if focused {
             // VERIFY: a non-activating panel takes key status without activating the app.
             p.make_key_window();
@@ -281,7 +456,11 @@ mod mac {
 
     /// Regular policy (Dock icon, Cmd-Tab) while the main window is visible, else Accessory.
     pub fn set_policy(app: &AppHandle, regular: bool) {
-        let p = if regular { ActivationPolicy::Regular } else { ActivationPolicy::Accessory };
+        let p = if regular {
+            ActivationPolicy::Regular
+        } else {
+            ActivationPolicy::Accessory
+        };
         if let Err(e) = app.set_activation_policy(p) {
             tracing::warn!(error = %e, "set_activation_policy failed");
         }

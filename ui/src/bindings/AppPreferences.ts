@@ -3,6 +3,7 @@ import type { HotkeyMap } from "./HotkeyMap";
 import type { ProviderKind } from "./ProviderKind";
 import type { Reasoning } from "./Reasoning";
 import type { ResponseStructure } from "./ResponseStructure";
+import type { WindowBounds } from "./WindowBounds";
 
 export type AppPreferences = { schema_version: number, provider: ProviderKind, 
 /**
@@ -33,4 +34,24 @@ language: string, reasoning: Reasoning, response_structure: ResponseStructure, c
 /**
  * 13..=24.
  */
-answer_font_px: number, save_history: boolean, auto_answer: boolean, show_captions: boolean, hotkeys: HotkeyMap, };
+answer_font_px: number, save_history: boolean, auto_answer: boolean, show_captions: boolean, 
+/**
+ * Overlay opacity 0.35..=1.0, applied to the overlay content (not the native glass).
+ */
+overlay_opacity: number, 
+/**
+ * Last overlay position/size in physical pixels; `None` = default placement.
+ */
+overlay_bounds: WindowBounds | null, 
+/**
+ * Suggest likely interviewer follow-up questions after each answer.
+ */
+suggest_follow_ups: boolean, 
+/**
+ * In practice, the interviewer may ask one follow-up based on your answer.
+ */
+practice_follow_ups: boolean, 
+/**
+ * Interpret spoken maths in transcripts ("x squared over two") as LaTeX.
+ */
+spoken_math: boolean, hotkeys: HotkeyMap, };

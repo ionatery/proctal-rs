@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -25,13 +25,20 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
 
       # src-tauri is excluded with -p, so no WebKit/GTK packages are needed here.
       - name: Core tests
         run: cargo test -p proctal-core
+
+      # The core tests regenerate the ts-rs bindings; a diff means they were not committed.
+      - name: Bindings drift
+        run: git diff --exit-code ui/src/bindings
 
       - name: Core clippy
         run: cargo clippy -p proctal-core --all-targets -- -D warnings
@@ -81,6 +88,9 @@ jobs:
 
       - name: Core tests
         run: cargo test -p proctal-core
+
+      - name: Platform tests
+        run: cargo test -p proctal-platform
 
       # Test build for people without Rust/Node: arm64 .app only (macos-latest is Apple silicon;
       # universal would double the build and pull in x86_64 cidre/cpal for no test benefit).
@@ -135,6 +145,12 @@ jobs:
 
       - name: Workspace check
         run: cargo check --workspace
+
+      - name: Platform tests
+        run: cargo test -p proctal-platform
+
+      - name: Shell tests
+        run: cargo test -p proctal
 
       # VERIFY: bundle.windows.signCommand is a placeholder in tauri.conf.json.
       # Until it is replaced with the Artifact Signing command, this step fails.

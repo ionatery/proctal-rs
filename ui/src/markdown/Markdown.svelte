@@ -27,7 +27,7 @@
     el.toggleAttribute('data-sl', el.scrollLeft > 1);
     el.toggleAttribute('data-sr', el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
   };
-  const scrollers = () => root?.querySelectorAll<HTMLElement>('.code-block pre, .math-block') ?? [];
+  const scrollers = () => root?.querySelectorAll<HTMLElement>('.code-block pre, .math-block, .md-block:has(> table)') ?? [];
   function refreshEdges() {
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(() => scrollers().forEach(edges));

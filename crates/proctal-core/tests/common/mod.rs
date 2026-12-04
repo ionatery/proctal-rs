@@ -27,7 +27,13 @@ pub struct AudioCfg {
 
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { open_delay_ms: 0, frames: 0, gap_ms: 0, rms: 0.3, fail_interviewer: false }
+        Self {
+            open_delay_ms: 0,
+            frames: 0,
+            gap_ms: 0,
+            rms: 0.3,
+            fail_interviewer: false,
+        }
     }
 }
 
@@ -42,7 +48,11 @@ impl AudioSourceFactory for FakeAudio {
         Ok(vec![])
     }
 
-    async fn open(&self, speaker: Speaker, device: Option<String>) -> Result<BoxStream<'static, AudioFrame>> {
+    async fn open(
+        &self,
+        speaker: Speaker,
+        device: Option<String>,
+    ) -> Result<BoxStream<'static, AudioFrame>> {
         self.opened.lock().unwrap().push((speaker, device));
         if self.cfg.open_delay_ms > 0 {
             tokio::time::sleep(Duration::from_millis(self.cfg.open_delay_ms)).await;
@@ -58,7 +68,14 @@ impl AudioSourceFactory for FakeAudio {
             if gap > 0 {
                 tokio::time::sleep(Duration::from_millis(gap)).await;
             }
-            Some((AudioFrame { speaker, pcm16: Bytes::from_static(&[0; 4]), rms }, i + 1))
+            Some((
+                AudioFrame {
+                    speaker,
+                    pcm16: Bytes::from_static(&[0; 4]),
+                    rms,
+                },
+                i + 1,
+            ))
         })
         .boxed())
     }
@@ -83,7 +100,11 @@ impl FakeTranscription {
             senders.insert(s, tx);
             receivers.insert(s, Arc::new(tokio::sync::Mutex::new(rx)));
         }
-        Self { senders, receivers, hints: Mutex::new(vec![]) }
+        Self {
+            senders,
+            receivers,
+            hints: Mutex::new(vec![]),
+        }
     }
 
     pub fn send(&self, s: Speaker, e: TranscriptionEvent) {
@@ -91,11 +112,23 @@ impl FakeTranscription {
     }
 
     pub fn partial(&self, s: Speaker, id: &str, text: &str) {
-        self.send(s, TranscriptionEvent::Partial { item_id: id.into(), text: text.into() });
+        self.send(
+            s,
+            TranscriptionEvent::Partial {
+                item_id: id.into(),
+                text: text.into(),
+            },
+        );
     }
 
     pub fn final_(&self, s: Speaker, id: &str, text: &str) {
-        self.send(s, TranscriptionEvent::Final { item_id: id.into(), text: text.into() });
+        self.send(
+            s,
+            TranscriptionEvent::Final {
+                item_id: id.into(),
+                text: text.into(),
+            },
+        );
     }
 }
 
@@ -185,9 +218,18 @@ impl FakeAnswers {
 }
 
 impl AnswerProvider for FakeAnswers {
-    fn stream(&self, req: AnswerRequest, _cancel: CancellationToken) -> BoxStream<'static, Result<AnswerEvent>> {
+    fn stream(
+        &self,
+        req: AnswerRequest,
+        _cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<AnswerEvent>> {
         self.requests.lock().unwrap().push(req);
-        let script = self.scripts.lock().unwrap().pop_front().unwrap_or_else(|| text("ok"));
+        let script = self
+            .scripts
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| text("ok"));
         stream::unfold(script.into_iter(), |mut it| async move {
             loop {
                 match it.next()? {
@@ -196,7 +238,13 @@ impl AnswerProvider for FakeAnswers {
                     Step::Fail(e) => return Some((Err(e), it)),
                     Step::Hang => return std::future::pending().await,
                     Step::Done => {
-                        return Some((Ok(AnswerEvent::Done { usage: None, tier: Some("default".into()) }), it))
+                        return Some((
+                            Ok(AnswerEvent::Done {
+                                usage: None,
+                                tier: Some("default".into()),
+                            }),
+                            it,
+                        ))
                     }
                 }
             }
@@ -247,7 +295,12 @@ pub struct H {
 }
 
 pub fn base_prefs() -> AppPreferences {
-    AppPreferences { answer_model: "fast".into(), ..AppPreferences::default() }
+    AppPreferences {
+        answer_model: "fast".into(),
+        suggest_follow_ups: false,
+        practice_follow_ups: false,
+        ..AppPreferences::default()
+    }
 }
 
 impl H {
@@ -256,15 +309,24 @@ impl H {
     }
 
     pub fn with(cfg: AudioCfg, prefs: AppPreferences) -> Self {
-        let audio = Arc::new(FakeAudio { cfg, opened: Mutex::new(vec![]) });
+        let audio = Arc::new(FakeAudio {
+            cfg,
+            opened: Mutex::new(vec![]),
+        });
         let trans = Arc::new(FakeTranscription::new());
-        let answers = Arc::new(FakeAnswers { scripts: Mutex::new(VecDeque::new()), requests: Mutex::new(vec![]) });
+        let answers = Arc::new(FakeAnswers {
+            scripts: Mutex::new(VecDeque::new()),
+            requests: Mutex::new(vec![]),
+        });
         let history = Arc::new(MemHistory::default());
         let (prefs_tx, prefs_rx) = watch::channel(prefs);
         let (docs_tx, docs_rx) = watch::channel(vec![]);
         let (engine, out) = Engine::new(EngineDeps {
             audio: audio.clone(),
-            providers: Arc::new(Factory { answers: answers.clone(), trans: trans.clone() }),
+            providers: Arc::new(Factory {
+                answers: answers.clone(),
+                trans: trans.clone(),
+            }),
             history: history.clone(),
             prefs: prefs_rx,
             documents: docs_rx,
@@ -281,7 +343,18 @@ impl H {
                 l.lock().unwrap().push(*rx.borrow_and_update());
             }
         });
-        Self { engine, out, prefs: prefs_tx, docs: docs_tx, audio, trans, answers, history, log, cursor: 1 }
+        Self {
+            engine,
+            out,
+            prefs: prefs_tx,
+            docs: docs_tx,
+            audio,
+            trans,
+            answers,
+            history,
+            log,
+            cursor: 1,
+        }
     }
 
     pub fn act(&self, a: UserAction) {
@@ -309,7 +382,10 @@ impl H {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("timed out waiting for {p:?}; saw {:?}", self.log.lock().unwrap());
+        panic!(
+            "timed out waiting for {p:?}; saw {:?}",
+            self.log.lock().unwrap()
+        );
     }
 
     pub async fn next_event(&mut self) -> EngineEvent {

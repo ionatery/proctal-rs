@@ -13,6 +13,8 @@ use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tokio::sync::watch;
 
+use crate::images::ImageStore;
+
 #[derive(Default)]
 struct Cache {
     question: Option<PracticeQuestion>,
@@ -29,7 +31,9 @@ impl Cache {
                 self.timer = None;
                 self.feedback = None;
             }
-            EngineEvent::Practice(PracticeEvent::Timer { remaining_s }) => self.timer = Some(*remaining_s),
+            EngineEvent::Practice(PracticeEvent::Timer { remaining_s }) => {
+                self.timer = Some(*remaining_s)
+            }
             EngineEvent::Practice(PracticeEvent::Feedback(f)) => self.feedback = Some(f.clone()),
             EngineEvent::Practice(PracticeEvent::Finished) => {
                 self.question = None;
@@ -50,7 +54,9 @@ impl Cache {
             out.push(EngineEvent::Practice(PracticeEvent::Question(q.clone())));
         }
         if let Some(t) = self.timer {
-            out.push(EngineEvent::Practice(PracticeEvent::Timer { remaining_s: t }));
+            out.push(EngineEvent::Practice(PracticeEvent::Timer {
+                remaining_s: t,
+            }));
         }
         if let Some(f) = &self.feedback {
             out.push(EngineEvent::Practice(PracticeEvent::Feedback(f.clone())));
@@ -71,6 +77,8 @@ pub struct Hub {
     subs: Mutex<Subs>,
     phase_rx: watch::Receiver<SessionPhase>,
     levels_rx: watch::Receiver<Levels>,
+    /// Full-size copies of the attached images (see `images.rs`).
+    pub images: ImageStore,
 }
 
 fn send_all<T: Clone + serde::Serialize>(list: &mut Vec<Channel<T>>, v: &T)
@@ -83,11 +91,16 @@ where
 impl Hub {
     /// Spawns the pump tasks.
     pub fn start(app: AppHandle, outputs: EngineOutputs) -> Arc<Hub> {
-        let EngineOutputs { phase, levels, mut events } = outputs;
+        let EngineOutputs {
+            phase,
+            levels,
+            mut events,
+        } = outputs;
         let hub = Arc::new(Hub {
             subs: Mutex::default(),
             phase_rx: phase.clone(),
             levels_rx: levels.clone(),
+            images: ImageStore::default(),
         });
 
         let h = hub.clone();
@@ -98,6 +111,11 @@ impl Hub {
                         tracing::warn!(error = %err, "clipboard write failed");
                     }
                     continue;
+                }
+                match &e {
+                    EngineEvent::Images(v) => h.images.observe(v),
+                    EngineEvent::Error(_) => h.images.clear_pending(),
+                    _ => {}
                 }
                 let mut s = h.lock();
                 s.cache.observe(&e);

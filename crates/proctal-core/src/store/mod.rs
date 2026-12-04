@@ -36,9 +36,15 @@ pub(crate) fn private_options() -> OpenOptions {
 
 /// Atomically replaces `path` with `bytes`.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProctalError> {
-    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(dir).map_err(|e| storage_err("create data folder", e))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let tmp = dir.join(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
     let result = (|| -> std::io::Result<()> {
         let mut f: File = private_options().write(true).create_new(true).open(&tmp)?;
@@ -56,7 +62,10 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProctalError
 
 /// Moves an unreadable file aside so the app can start fresh without losing it.
 pub(crate) fn quarantine(path: &Path) {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let backup = path.with_file_name(format!("{name}.corrupt-{}", unique_stamp()));
     let _ = fs::rename(path, backup);
 }

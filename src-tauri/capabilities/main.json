@@ -27,6 +27,11 @@
     "allow-clear-history",
     "allow-permission-status",
     "allow-request-permission",
+    "allow-set-overlay-opacity",
+    "allow-pick-documents",
+    "allow-show-context-menu",
+    "allow-get-image-bytes",
+    "allow-reorder-images",
     "core:window:allow-start-dragging"
   ]
 }

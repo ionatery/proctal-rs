@@ -37,7 +37,7 @@ it('formats accelerators per platform', () => {
 });
 
 it('detects duplicates and reserved combinations', () => {
-  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P' };
+  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P', adjust_overlay: null };
   const c = findConflicts(map);
   expect(Object.keys(c).sort()).toEqual(['answer', 'listen', 'show_hide']);
 });

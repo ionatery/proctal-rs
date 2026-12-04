@@ -153,8 +153,12 @@ where
     match tokio::time::timeout(init_timeout, ready_rx).await {
         Ok(Ok(Ok(()))) => Ok(Box::pin(stream)),
         Ok(Ok(Err(e))) => Err(e),
-        Ok(Err(_)) => Err(ProctalError::Device("capture thread exited during start".into())),
-        Err(_) => Err(ProctalError::Device("the audio device did not respond in time".into())),
+        Ok(Err(_)) => Err(ProctalError::Device(
+            "capture thread exited during start".into(),
+        )),
+        Err(_) => Err(ProctalError::Device(
+            "the audio device did not respond in time".into(),
+        )),
     }
 }
 
@@ -165,7 +169,11 @@ mod tests {
     use proctal_core::contracts::Speaker;
 
     fn frame_with_rms(rms: f32) -> AudioFrame {
-        AudioFrame { speaker: Speaker::Candidate, pcm16: bytes::Bytes::from_static(&[0; 4]), rms }
+        AudioFrame {
+            speaker: Speaker::Candidate,
+            pcm16: bytes::Bytes::from_static(&[0; 4]),
+            rms,
+        }
     }
 
     async fn wait_for(flag: &AtomicBool) -> bool {
@@ -179,7 +187,9 @@ mod tests {
     }
 
     /// Blocks until the consumer side is gone, then records that the thread saw it.
-    fn stop_flagger(flag: Arc<AtomicBool>) -> impl FnOnce(&Shared, Ready) -> std::result::Result<(), String> + Send {
+    fn stop_flagger(
+        flag: Arc<AtomicBool>,
+    ) -> impl FnOnce(&Shared, Ready) -> std::result::Result<(), String> + Send {
         move |shared, _ready| {
             while !shared.should_stop() {
                 std::thread::sleep(Duration::from_millis(5));
@@ -215,15 +225,25 @@ mod tests {
         let stopped = Arc::new(AtomicBool::new(false));
         // Setup never reports ready, so only the drop of the open future can end the thread.
         let open = open_stream("t-cancel".into(), stop_flagger(stopped.clone()));
-        assert!(tokio::time::timeout(Duration::from_millis(50), open).await.is_err());
-        assert!(wait_for(&stopped).await, "dropping the open future must set stop");
+        assert!(tokio::time::timeout(Duration::from_millis(50), open)
+            .await
+            .is_err());
+        assert!(
+            wait_for(&stopped).await,
+            "dropping the open future must set stop"
+        );
     }
 
     /// A driver that hangs during init cannot stall `open`.
     #[tokio::test]
     async fn hung_init_times_out_and_stops_the_thread() {
         let stopped = Arc::new(AtomicBool::new(false));
-        let r = open_stream_with(Duration::from_millis(60), "t-hung".into(), stop_flagger(stopped.clone())).await;
+        let r = open_stream_with(
+            Duration::from_millis(60),
+            "t-hung".into(),
+            stop_flagger(stopped.clone()),
+        )
+        .await;
         assert!(matches!(r, Err(ProctalError::Device(m)) if m.contains("did not respond")));
         assert!(wait_for(&stopped).await);
     }
@@ -237,21 +257,31 @@ mod tests {
         .await;
         assert!(matches!(r, Err(ProctalError::Device(m)) if m == "no such device"));
 
-        let r = open_stream("t-panic".into(), |_s, _ready| -> std::result::Result<(), String> { panic!("driver bug") }).await;
+        let r = open_stream(
+            "t-panic".into(),
+            |_s, _ready| -> std::result::Result<(), String> { panic!("driver bug") },
+        )
+        .await;
         assert!(matches!(r, Err(ProctalError::Device(m)) if m.contains("exited during start")));
     }
 
     #[tokio::test]
     async fn a_thread_that_dies_after_start_ends_the_stream_after_draining() {
-        let mut s = open_stream("t-die".into(), |shared, ready| -> std::result::Result<(), String> {
-            let _ = ready.send(Ok(()));
-            shared.push(frame_with_rms(0.1));
-            panic!("device vanished");
-        })
+        let mut s = open_stream(
+            "t-die".into(),
+            |shared, ready| -> std::result::Result<(), String> {
+                let _ = ready.send(Ok(()));
+                shared.push(frame_with_rms(0.1));
+                panic!("device vanished");
+            },
+        )
         .await
         .unwrap();
         assert!(s.next().await.is_some(), "queued frame is still delivered");
-        assert!(s.next().await.is_none(), "then the stream ends instead of pending forever");
+        assert!(
+            s.next().await.is_none(),
+            "then the stream ends instead of pending forever"
+        );
     }
 
     #[tokio::test]
@@ -270,6 +300,10 @@ mod tests {
             got.push(f.rms);
         }
         assert_eq!(got.len(), QUEUE_CAP);
-        assert!((got[0] - 10.0 / 1000.0).abs() < 1e-6, "oldest 10 dropped, got first {}", got[0]);
+        assert!(
+            (got[0] - 10.0 / 1000.0).abs() < 1e-6,
+            "oldest 10 dropped, got first {}",
+            got[0]
+        );
     }
 }

@@ -2,15 +2,20 @@
   import { onMount, tick } from 'svelte';
   import Icon from '../design/Icon.svelte';
   import ImageStrip from '../design/ImageStrip.svelte';
-  import { listenForImages } from '../design/imageInput';
+  import { installContextMenu } from '../design/contextMenu';
+  import { imageLimitMessage, imageRoom, listenForImages } from '../design/imageInput';
   import { transition } from '../design/vt';
-  import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, setEditorFocus, showMainWindow, subscribe } from '../ipc';
+  import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, setEditorFocus, setOverlayOpacity, showMainWindow, subscribe } from '../ipc';
   import { toMeter } from '../design/meter';
+  import InlineMath from '../markdown/InlineMath.svelte';
   import Markdown from '../markdown/Markdown.svelte';
   import FeedbackView from '../practice/FeedbackView.svelte';
+  import FollowUp from '../practice/FollowUp.svelte';
+  import { practiceKicker } from '../practice/kicker';
   import PracticeControls from '../practice/PracticeControls.svelte';
   import Ring from '../practice/Ring.svelte';
   import { EngineStore } from '../state/engine.svelte';
+  import AdjustHint from './AdjustHint.svelte';
   import './overlay.css';
 
   const store = new EngineStore();
@@ -22,12 +27,17 @@
   let tray: HTMLElement | undefined = $state();
   let answerPx = $state(17);
   let dropping = $state(false);
+  /** Overlay content opacity (0.35..1). The native glass behind it is unaffected. */
+  let opacity = $state(0.96);
+  /** True while the global adjust-overlay shortcut keys are live (set by Rust). */
+  let adjusting = $state(false);
 
   let scroller: HTMLDivElement | undefined = $state();
   let following = $state(true);
   let captionList: HTMLDivElement | undefined = $state();
 
   const kind = $derived(store.phase.kind);
+  const kicker = $derived(store.practiceQuestion ? practiceKicker(store.practiceQuestion) : null);
   const listening = $derived(kind === 'Listening');
   const busy = $derived(kind === 'Answering');
   const level = $derived(toMeter(Math.max(store.levels.interviewer, store.levels.candidate)));
@@ -44,11 +54,17 @@
       phase(store.applyPhase),
       levels(store.applyLevels),
       // Paste works while the overlay has keyboard focus (the Ask box); drops work any time.
-      listenForImages((m) => (store.notice = m), (over) => (dropping = over)),
+      listenForImages((m) => (store.notice = m), (over) => (dropping = over), () => imageRoom(store.images.length)),
+      installContextMenu(),
     ];
+    const onOpacity = (e: Event) => (opacity = (e as CustomEvent<number>).detail);
+    const onAdjust = (e: Event) => (adjusting = (e as CustomEvent<{ active: boolean }>).detail.active);
+    window.addEventListener('proctal:opacity', onOpacity);
+    window.addEventListener('proctal:adjust', onAdjust);
     void getPrefs().then((p) => {
       captionsOpen = p.show_captions;
       answerPx = p.answer_font_px;
+      opacity = p.overlay_opacity;
     });
     // When another app takes focus, drop the focused element. Otherwise the webview restores
     // focus to the question editor on the next click, its onfocus makes the overlay focusable
@@ -57,6 +73,8 @@
     window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('proctal:opacity', onOpacity);
+      window.removeEventListener('proctal:adjust', onAdjust);
       offs.forEach((off) => off());
     };
   });
@@ -85,6 +103,12 @@
     tray?.hidePopover?.();
     void fn();
   }
+
+  function capture() {
+    if (imageRoom(store.images.length) === 0) store.notice = imageLimitMessage;
+    else void captureScreen();
+  }
+  const pct = $derived(Math.round(opacity * 100));
 
   async function openAsk() {
     tray?.hidePopover?.();
@@ -116,7 +140,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
 
-<main class="overlay glass" class:dropping data-phase={kind} style:--answer-px="{answerPx}px">
+<main class="overlay glass" class:dropping class:adjusting data-phase={kind} style:--answer-px="{answerPx}px" style:--overlay-opacity={opacity}>
   <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>
   <div class="sr-only" role="status">{answerStatus}</div>
   {#if dropping}
@@ -126,6 +150,7 @@
   <header class="toolbar" data-tauri-drag-region>
     <button class="pill listen" class:on={listening} aria-pressed={listening} onclick={() => perform({ kind: 'ToggleListening' })} title="Start or stop listening">
       <span class="dot" class:live={listening} style:--level={listening ? level : 0} aria-hidden="true"></span>
+      <span class="lis-icon"><Icon name="listen" size={14} /></span>
       <span class="label">{listening ? 'Listening' : kind === 'Connecting' ? 'Connecting' : 'Listen'}</span>
     </button>
 
@@ -138,7 +163,7 @@
         <Icon name="answer" size={14} /><span class="label">Answer</span>
       </button>
     {/if}
-    <button class="pill" onclick={() => captureScreen()} title="Capture the screen"><Icon name="capture" /><span class="label">Capture</span></button>
+    <button class="pill" onclick={capture} title="Capture the screen"><Icon name="capture" /><span class="label">Capture</span></button>
     <button class="pill" aria-expanded={askOpen} onclick={openAsk} title="Type a question"><Icon name="ask" /><span class="label">Ask</span></button>
     <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null, mix: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
     <span class="grow" data-tauri-drag-region></span>
@@ -148,9 +173,25 @@
 
   <div id="more-tray" class="tray glass" popover="auto" aria-label="More actions" bind:this={tray}>
     <button class="item" onclick={() => act(() => perform({ kind: 'CopyAnswer' }))}>Copy answer</button>
-    <button class="item" onclick={() => act(() => perform({ kind: 'ClearTranscript' }))}>Clear transcript</button>
+    <button class="item" onclick={() => act(() => (store.clearCaptions(), perform({ kind: 'ClearTranscript' })))}>Clear transcript</button>
     <button class="item" onclick={() => act(() => perform({ kind: 'ClearImages' }))}>Remove images</button>
     <button class="item" onclick={() => act(() => perform({ kind: 'AnswerImages' }))}>Answer from images</button>
+    <hr />
+    <label class="opacity">
+      <span>Opacity</span>
+      <input
+        type="range"
+        min="35"
+        max="100"
+        step="1"
+        value={pct}
+        aria-label="Overlay opacity"
+        aria-valuetext="{pct} percent"
+        oninput={(e) => (opacity = Number(e.currentTarget.value) / 100)}
+        onchange={() => setOverlayOpacity(opacity, true)}
+      />
+      <span class="tnum">{pct}%</span>
+    </label>
     <hr />
     <button class="item" onclick={() => act(() => showMainWindow())}>Open Proctal</button>
   </div>
@@ -185,7 +226,7 @@
         {#each store.captions as c (c.id)}
           <p class="cap" class:me={c.speaker === 'Candidate'} class:partial={!c.is_final}>
             <b>{speakerLabel(c.speaker)}</b>
-            {c.text}
+            <InlineMath text={c.text} />
           </p>
         {:else}
           <p class="empty">Captions appear here while you listen.</p>
@@ -194,7 +235,7 @@
     {/if}
   </section>
 
-  <ImageStrip images={store.images} />
+  <ImageStrip images={store.images} onerror={(m) => (store.notice = m)} />
 
   {#if store.notice}
     <div class="notice" role="alert">
@@ -206,37 +247,56 @@
   {#if store.practiceQuestion}
     <div class="practice">
       <div class="practice-text">
-        <span class="kicker">{store.practiceQuestion.category} · {store.practiceQuestion.index + 1} of {store.practiceQuestion.total}</span>
-        <p class="selectable">{store.practiceQuestion.text}</p>
+        <span class="kicker">{kicker?.text}{#if kicker?.followUp}<span class="badge">Follow-up</span>{/if}</span>
+        <p class="selectable"><InlineMath text={store.practiceQuestion.text} /></p>
       </div>
       {#if store.practiceTimer !== null}
         <Ring remaining={store.practiceTimer} total={store.practiceTotal} />
       {/if}
     </div>
-    <PracticeControls step={store.practiceStep} last={store.practiceQuestion.index + 1 >= store.practiceQuestion.total} pill />
+    <PracticeControls step={store.practiceStep} last={kicker?.last ?? false} pill />
   {/if}
 
   <div class="answer scroll" role="region" aria-label="Answer" aria-busy={store.streaming} bind:this={scroller} onscroll={onScroll}>
-    {#if store.question}
-      <p class="question selectable">{store.question}</p>
-    {/if}
-    {#if store.answer}
-      <Markdown text={store.answer} streaming={store.streaming} />
-    {:else if !store.feedback}
-      <div class="empty big" class:thinking={busy}>
-        {#if busy}
-          <span class="skeleton" aria-hidden="true"></span><span class="skeleton short" aria-hidden="true"></span>
-          <span class="sr-only">Thinking</span>
-        {:else}
-          <span class="orb"><Icon name="answer" size={22} /></span>
-          <p>Press <b>Answer</b>, or start listening and Proctal will answer the last question.</p>
-        {/if}
-      </div>
-    {/if}
     {#if store.feedback}
       <FeedbackView feedback={store.feedback} />
+      <!-- A follow-up asked on the feedback streams its answer inline, below the feedback. -->
+      {#if store.question}
+        <p class="question selectable"><InlineMath text={store.question} /></p>
+      {/if}
+      {#if store.answer}
+        <Markdown text={store.answer} streaming={store.streaming} />
+      {:else if busy}
+        <div class="empty big thinking"><span class="skeleton" aria-hidden="true"></span><span class="skeleton short" aria-hidden="true"></span><span class="sr-only">Thinking</span></div>
+      {/if}
+      {#if !store.streaming}
+        <FollowUp overlay suggestions={store.suggestions} />
+      {/if}
+    {:else}
+      {#if store.question}
+        <p class="question selectable"><InlineMath text={store.question} /></p>
+      {/if}
+      {#if store.answer}
+        <Markdown text={store.answer} streaming={store.streaming} />
+        {#if !store.streaming}
+          <FollowUp overlay suggestions={store.suggestions} />
+        {/if}
+      {:else if !store.practiceQuestion}
+        <div class="empty big" class:thinking={busy}>
+          {#if busy}
+            <span class="skeleton" aria-hidden="true"></span><span class="skeleton short" aria-hidden="true"></span>
+            <span class="sr-only">Thinking</span>
+          {:else}
+            <span class="orb"><Icon name="answer" size={22} /></span>
+            <p>Press <b>Answer</b>, or start listening and Proctal will answer the last question.</p>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
+  {#if adjusting}
+    <AdjustHint />
+  {/if}
   {#if !following && store.answer}
     <button class="pill primary jump" onclick={jumpToLatest}>Jump to latest</button>
   {/if}

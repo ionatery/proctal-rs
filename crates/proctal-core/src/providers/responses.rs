@@ -50,7 +50,11 @@ struct WireText<'a> {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum WireFormat<'a> {
-    JsonSchema { name: &'static str, schema: &'a serde_json::Value, strict: bool },
+    JsonSchema {
+        name: &'static str,
+        schema: &'a serde_json::Value,
+        strict: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -69,8 +73,13 @@ enum WireContent<'a> {
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum WirePart<'a> {
-    InputText { text: &'a str },
-    InputImage { image_url: String, detail: &'static str },
+    InputText {
+        text: &'a str,
+    },
+    InputImage {
+        image_url: String,
+        detail: &'static str,
+    },
 }
 
 fn effort(r: Reasoning) -> &'static str {
@@ -84,7 +93,9 @@ fn effort(r: Reasoning) -> &'static str {
 
 fn build_body(req: &AnswerRequest) -> Result<Vec<u8>> {
     if req.images.len() > MAX_INPUT_IMAGES {
-        return Err(ProctalError::Unsupported(format!("more than {MAX_INPUT_IMAGES} images")));
+        return Err(ProctalError::Unsupported(format!(
+            "more than {MAX_INPUT_IMAGES} images"
+        )));
     }
     let engine = base64::engine::general_purpose::STANDARD;
     let image_parts = || {
@@ -113,20 +124,30 @@ fn build_body(req: &AnswerRequest) -> Result<Vec<u8>> {
         })
         .collect();
     if last_user.is_none() && !req.images.is_empty() {
-        input.push(WireMessage { role: "user", content: WireContent::Parts(image_parts().collect()) });
+        input.push(WireMessage {
+            role: "user",
+            content: WireContent::Parts(image_parts().collect()),
+        });
     }
     let body = WireRequest {
         model: &req.model,
         instructions: &req.instructions,
         input,
-        reasoning: WireReasoning { effort: effort(req.reasoning) },
+        reasoning: WireReasoning {
+            effort: effort(req.reasoning),
+        },
         text: req.json_schema.as_ref().map(|schema| WireText {
-            format: WireFormat::JsonSchema { name: "response", schema, strict: true },
+            format: WireFormat::JsonSchema {
+                name: "response",
+                schema,
+                strict: true,
+            },
         }),
         stream: true,
         store: false,
     };
-    serde_json::to_vec(&body).map_err(|e| ProctalError::Unsupported(format!("request encoding: {e}")))
+    serde_json::to_vec(&body)
+        .map_err(|e| ProctalError::Unsupported(format!("request encoding: {e}")))
 }
 
 // ---------------------------------------------------------------------------
@@ -197,7 +218,9 @@ impl Decoder {
             Ok(e) => e,
             Err(e) => {
                 self.complete = true;
-                return vec![Err(ProctalError::Network(format!("unreadable stream event: {e}")))];
+                return vec![Err(ProctalError::Network(format!(
+                    "unreadable stream event: {e}"
+                )))];
             }
         };
         match ev.kind.as_str() {
@@ -226,7 +249,10 @@ impl Decoder {
                 }
                 let (usage, tier) = match resp {
                     Some(r) => (
-                        r.usage.map(|u| Usage { input_tokens: u.input_tokens, output_tokens: u.output_tokens }),
+                        r.usage.map(|u| Usage {
+                            input_tokens: u.input_tokens,
+                            output_tokens: u.output_tokens,
+                        }),
                         r.service_tier,
                     ),
                     None => (None, None),
@@ -248,7 +274,10 @@ impl Decoder {
                     })
                     .or(ev.message)
                     .unwrap_or_else(|| "The provider did not complete this answer.".into());
-                vec![Err(ProctalError::Provider { status: 200, message })]
+                vec![Err(ProctalError::Provider {
+                    status: 200,
+                    message,
+                })]
             }
             _ => Vec::new(),
         }
@@ -269,8 +298,18 @@ pub struct ResponsesProvider {
 impl ResponsesProvider {
     /// `endpoint` must already have passed `endpoint::validate_endpoint`; `client` should
     /// come from `providers::secure_http_client` (no redirects).
-    pub fn new(client: reqwest::Client, kind: ProviderKind, endpoint: &Url, key: Redacted<String>) -> Self {
-        Self { client, url: responses_url(endpoint, kind), kind, key }
+    pub fn new(
+        client: reqwest::Client,
+        kind: ProviderKind,
+        endpoint: &Url,
+        key: Redacted<String>,
+    ) -> Self {
+        Self {
+            client,
+            url: responses_url(endpoint, kind),
+            kind,
+            key,
+        }
     }
 
     fn request(&self, body: Vec<u8>) -> Result<reqwest::RequestBuilder> {
@@ -351,7 +390,10 @@ fn error_message(body: &str) -> String {
 const ERROR_BODY_CAP: usize = 64 * 1024;
 
 /// Reads at most `ERROR_BODY_CAP` bytes of a non-2xx body; aborts promptly on cancel.
-async fn read_error_body(mut resp: reqwest::Response, cancel: &CancellationToken) -> Result<String> {
+async fn read_error_body(
+    mut resp: reqwest::Response,
+    cancel: &CancellationToken,
+) -> Result<String> {
     let mut buf = Vec::new();
     while buf.len() < ERROR_BODY_CAP {
         let chunk = tokio::select! {
@@ -468,7 +510,10 @@ impl AnswerProvider for ResponsesProvider {
             pending: VecDeque::new(),
             cancel,
         };
-        stream::unfold(run, |mut run| async move { run.next().await.map(|item| (item, run)) }).boxed()
+        stream::unfold(run, |mut run| async move {
+            run.next().await.map(|item| (item, run))
+        })
+        .boxed()
     }
 }
 

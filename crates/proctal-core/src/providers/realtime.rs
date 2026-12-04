@@ -31,8 +31,8 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::ws::{auth_request, map_ws_err, open_socket, realtime_url, WsStream};
 use super::vad::{GateOut, SpeechGate};
+use super::ws::{auth_request, map_ws_err, open_socket, realtime_url, WsStream};
 use super::TranscriptionConnection;
 use crate::{
     AudioFrame, ProctalError, ProviderKind, Redacted, Result, Speaker, TranscriptionEvent,
@@ -95,6 +95,8 @@ struct Config {
     key: Redacted<String>,
     model: String,
     language: String,
+    /// Ask the model to write dictated formulas as LaTeX inside `$...$`.
+    math: bool,
     timing: Timing,
     threshold: f32,
 }
@@ -106,7 +108,7 @@ pub struct RealtimeTranscription {
 }
 
 impl RealtimeTranscription {
-    pub fn new(conn: &TranscriptionConnection, language: &str) -> Result<Self> {
+    pub fn new(conn: &TranscriptionConnection, language: &str, spoken_math: bool) -> Result<Self> {
         Ok(Self {
             cfg: Config {
                 url: realtime_url(conn)?,
@@ -114,6 +116,7 @@ impl RealtimeTranscription {
                 key: conn.key.clone(),
                 model: conn.model.clone(),
                 language: language.trim().to_owned(),
+                math: spoken_math,
                 timing: Timing::default(),
                 threshold: super::vad::DEFAULT_THRESHOLD,
             },
@@ -129,6 +132,7 @@ impl RealtimeTranscription {
                 key: Redacted::new("test-key".into()),
                 model: "test-model".into(),
                 language: "en".into(),
+                math: false,
                 timing,
                 threshold: super::vad::DEFAULT_THRESHOLD,
             },
@@ -181,18 +185,24 @@ fn clean_hints(hints: &[String]) -> Vec<String> {
     out
 }
 
+/// Appended to the transcription prompt when spoken maths is on.
+const MATH_PROMPT: &str = "The speaker may dictate mathematical formulas. Write maths in LaTeX inside $...$, for example $x^2$, $\\frac{a}{b}$, $\\sqrt{n}$ and $O(n \\log n)$; write everything else as plain text.";
+
 /// GA `session.update` for a transcription session: PCM16 at 24 kHz, no server turn
 /// detection. Azure's newer live-transcription models take `languages` / `keywords` / `delay`;
-/// OpenAI's transcription models take `language` / `prompt`.
+/// OpenAI's transcription models take `language`. Both take a free-form `prompt` (recording
+/// context) except `gpt-realtime-whisper`, which rejects it, so the math hint is skipped there.
 pub(crate) fn session_update(
     kind: ProviderKind,
     model: &str,
     language: &str,
     hints: &[String],
+    math: bool,
 ) -> String {
     let hints = clean_hints(hints);
     let mut transcription = serde_json::Map::new();
     transcription.insert("model".into(), json!(model));
+    let mut prompt = Vec::new();
     match kind {
         ProviderKind::Azure => {
             transcription.insert("delay".into(), json!("low"));
@@ -208,9 +218,15 @@ pub(crate) fn session_update(
                 transcription.insert("language".into(), json!(language));
             }
             if !hints.is_empty() {
-                transcription.insert("prompt".into(), json!(format!("Vocabulary: {}", hints.join(", "))));
+                prompt.push(format!("Vocabulary: {}", hints.join(", ")));
             }
         }
+    }
+    if math && !model.contains("realtime-whisper") {
+        prompt.push(MATH_PROMPT.to_string());
+    }
+    if !prompt.is_empty() {
+        transcription.insert("prompt".into(), json!(prompt.join(" ")));
     }
     json!({
         "type": "session.update",
@@ -237,28 +253,46 @@ const COMMIT_MSG: &str = r#"{"type":"input_audio_buffer.commit"}"#;
 pub(crate) enum ServerEvent {
     SessionCreated,
     SessionUpdated,
-    Committed { item_id: String },
-    Delta { item_id: String, delta: String },
-    Completed { item_id: String, transcript: String },
-    Failed { item_id: String, message: String },
-    Error { code: Option<String>, message: String },
+    Committed {
+        item_id: String,
+    },
+    Delta {
+        item_id: String,
+        delta: String,
+    },
+    Completed {
+        item_id: String,
+        transcript: String,
+    },
+    Failed {
+        item_id: String,
+        message: String,
+    },
+    Error {
+        code: Option<String>,
+        message: String,
+    },
     Other,
 }
 
 pub(crate) fn parse_event(text: &str) -> ServerEvent {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return ServerEvent::Other };
+    let Ok(v) = serde_json::from_str::<Value>(text) else {
+        return ServerEvent::Other;
+    };
     let s = |p: &str| v.pointer(p).and_then(Value::as_str).map(str::to_owned);
     let item = || s("/item_id").unwrap_or_default();
     match v.get("type").and_then(Value::as_str) {
         Some("session.created" | "transcription_session.created") => ServerEvent::SessionCreated,
         Some("session.updated" | "transcription_session.updated") => ServerEvent::SessionUpdated,
         Some("input_audio_buffer.committed") => ServerEvent::Committed { item_id: item() },
-        Some("conversation.item.input_audio_transcription.delta") => {
-            ServerEvent::Delta { item_id: item(), delta: s("/delta").unwrap_or_default() }
-        }
-        Some("conversation.item.input_audio_transcription.completed") => {
-            ServerEvent::Completed { item_id: item(), transcript: s("/transcript").unwrap_or_default() }
-        }
+        Some("conversation.item.input_audio_transcription.delta") => ServerEvent::Delta {
+            item_id: item(),
+            delta: s("/delta").unwrap_or_default(),
+        },
+        Some("conversation.item.input_audio_transcription.completed") => ServerEvent::Completed {
+            item_id: item(),
+            transcript: s("/transcript").unwrap_or_default(),
+        },
         Some("conversation.item.input_audio_transcription.failed") => ServerEvent::Failed {
             item_id: item(),
             message: s("/error/message").unwrap_or_else(|| "transcription failed".into()),
@@ -384,7 +418,13 @@ impl Pipeline {
         abort: CancellationToken,
         tx: mpsc::Sender<TranscriptionEvent>,
     ) -> Self {
-        let gate = SpeechGate::new(cfg.threshold);
+        // A microphone has a noise floor and room tone that loopback audio lacks; a higher gate
+        // keeps them (and the hallucinated captions they provoke) from being transcribed.
+        let threshold = match speaker {
+            Speaker::Candidate => cfg.threshold.max(super::vad::MIC_THRESHOLD),
+            Speaker::Interviewer => cfg.threshold,
+        };
+        let gate = SpeechGate::new(threshold);
         Self {
             cfg,
             speaker,
@@ -476,7 +516,11 @@ impl Pipeline {
         items.sort_by_key(|(_, p)| p.since);
         for (item_id, p) in items {
             if !p.text.trim().is_empty() {
-                self.emit(TranscriptionEvent::Final { item_id, text: p.text }).await;
+                self.emit(TranscriptionEvent::Final {
+                    item_id,
+                    text: p.text,
+                })
+                .await;
             }
         }
         self.awaiting_commit = 0;
@@ -512,7 +556,8 @@ impl Pipeline {
         let mut attempt = 0u32;
         loop {
             if attempt > 0 {
-                self.emit(TranscriptionEvent::Reconnecting { attempt }).await;
+                self.emit(TranscriptionEvent::Reconnecting { attempt })
+                    .await;
                 let d = self.backoff(attempt);
                 if self.buffering(tokio::time::sleep(d)).await.is_err() {
                     break;
@@ -562,7 +607,9 @@ impl Pipeline {
 
     async fn flush_outbox(&mut self, ws: &mut WsStream) -> std::result::Result<(), String> {
         while self.send_limit != Some(0) {
-            let Some(front) = self.outbox.front().cloned() else { break };
+            let Some(front) = self.outbox.front().cloned() else {
+                break;
+            };
             let text = match &front {
                 Out::Append(b) => append_msg(b),
                 Out::Commit => COMMIT_MSG.to_owned(),
@@ -600,9 +647,10 @@ impl Pipeline {
             ServerEvent::Committed { item_id } => {
                 self.awaiting_commit = self.awaiting_commit.saturating_sub(1);
                 self.awaiting_since = (self.awaiting_commit > 0).then(Instant::now);
-                self.pending
-                    .entry(item_id)
-                    .or_insert_with(|| Pending { text: String::new(), since: Instant::now() });
+                self.pending.entry(item_id).or_insert_with(|| Pending {
+                    text: String::new(),
+                    since: Instant::now(),
+                });
             }
             ServerEvent::Delta { item_id, delta } => {
                 if delta.is_empty() {
@@ -611,22 +659,40 @@ impl Pipeline {
                 let p = self
                     .pending
                     .entry(item_id.clone())
-                    .or_insert_with(|| Pending { text: String::new(), since: Instant::now() });
+                    .or_insert_with(|| Pending {
+                        text: String::new(),
+                        since: Instant::now(),
+                    });
                 p.text.push_str(&delta);
                 let text = p.text.clone();
-                self.emit(TranscriptionEvent::Partial { item_id, text }).await;
+                self.emit(TranscriptionEvent::Partial { item_id, text })
+                    .await;
             }
-            ServerEvent::Completed { item_id, transcript } => {
-                let had_partial = self.pending.remove(&item_id).is_some_and(|p| !p.text.is_empty());
+            ServerEvent::Completed {
+                item_id,
+                transcript,
+            } => {
+                let had_partial = self
+                    .pending
+                    .remove(&item_id)
+                    .is_some_and(|p| !p.text.is_empty());
                 if had_partial || !transcript.trim().is_empty() {
-                    self.emit(TranscriptionEvent::Final { item_id, text: transcript }).await;
+                    self.emit(TranscriptionEvent::Final {
+                        item_id,
+                        text: transcript,
+                    })
+                    .await;
                 }
             }
             ServerEvent::Failed { item_id, message } => {
                 warn!(%message, "transcription of one segment failed");
                 if let Some(p) = self.pending.remove(&item_id) {
                     if !p.text.trim().is_empty() {
-                        self.emit(TranscriptionEvent::Final { item_id, text: p.text }).await;
+                        self.emit(TranscriptionEvent::Final {
+                            item_id,
+                            text: p.text,
+                        })
+                        .await;
                     }
                 }
             }
@@ -658,7 +724,11 @@ impl Pipeline {
             if (self.finishing || self.rotating) && self.outbox_flushed() {
                 let timed_out = self.drain_deadline.is_some_and(|d| Instant::now() >= d);
                 if self.drained() || timed_out {
-                    return if self.finishing { End::Finished } else { End::Rotate };
+                    return if self.finishing {
+                        End::Finished
+                    } else {
+                        End::Rotate
+                    };
                 }
             }
             let ev = tokio::select! {
@@ -704,11 +774,18 @@ impl Pipeline {
                     for id in stale {
                         if let Some(p) = self.pending.remove(&id) {
                             if !p.text.trim().is_empty() {
-                                self.emit(TranscriptionEvent::Final { item_id: id, text: p.text }).await;
+                                self.emit(TranscriptionEvent::Final {
+                                    item_id: id,
+                                    text: p.text,
+                                })
+                                .await;
                             }
                         }
                     }
-                    if self.awaiting_since.is_some_and(|s| now.duration_since(s) > t.item_timeout) {
+                    if self
+                        .awaiting_since
+                        .is_some_and(|s| now.duration_since(s) > t.item_timeout)
+                    {
                         return End::Lost("the server stopped acknowledging audio".into());
                     }
                     // Rotate before the session limit, at a pause if there is one.
@@ -747,9 +824,13 @@ async fn send_text(
 async fn connect(cfg: Config, hints: Vec<String>) -> Result<WsStream> {
     let req = auth_request(&cfg.url, cfg.kind, cfg.key.expose())?;
     let run = async {
-        let mut ws = open_socket(req, cfg.timing.connect_try).await.map_err(explain)?;
-        let update = session_update(cfg.kind, &cfg.model, &cfg.language, &hints);
-        ws.send(Message::text(update)).await.map_err(|e| ProctalError::Network(e.to_string()))?;
+        let mut ws = open_socket(req, cfg.timing.connect_try)
+            .await
+            .map_err(explain)?;
+        let update = session_update(cfg.kind, &cfg.model, &cfg.language, &hints, cfg.math);
+        ws.send(Message::text(update))
+            .await
+            .map_err(|e| ProctalError::Network(e.to_string()))?;
         loop {
             match ws.next().await {
                 Some(Ok(Message::Text(t))) => match parse_event(t.as_str()) {
@@ -758,9 +839,9 @@ async fn connect(cfg: Config, hints: Vec<String>) -> Result<WsStream> {
                         return Err(ProctalError::Provider {
                             status: 0,
                             message: format!(
-                                "the transcription session was rejected: {message}. Check the model \
+                            "the transcription session was rejected: {message}. Check the model \
                                  name and that the deployment supports realtime transcription."
-                            ),
+                        ),
                         })
                     }
                     _ => {}
@@ -777,7 +858,9 @@ async fn connect(cfg: Config, hints: Vec<String>) -> Result<WsStream> {
     };
     match tokio::time::timeout(cfg.timing.handshake, run).await {
         Ok(r) => r,
-        Err(_) => Err(ProctalError::Network("the transcription session did not start within 15 s".into())),
+        Err(_) => Err(ProctalError::Network(
+            "the transcription session did not start within 15 s".into(),
+        )),
     }
 }
 

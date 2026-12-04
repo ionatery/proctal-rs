@@ -10,7 +10,8 @@ use proctal_core::{
     Permission, PermissionStatus, ProctalError, SessionPhase, Speaker, UserAction,
 };
 use tauri::ipc::{Channel, InvokeBody, Request};
-use tauri::{AppHandle, State};
+use tauri::menu::ContextMenu;
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
@@ -58,8 +59,12 @@ pub fn get_prefs(state: S<'_>) -> AppPreferences {
 #[tauri::command(async)]
 pub fn set_prefs(app: AppHandle, state: S<'_>, prefs: AppPreferences) -> Res<()> {
     let _gate = state.prefs_gate.lock().unwrap_or_else(|p| p.into_inner());
-    let prefs = sanitize_prefs(prefs).map_err(msg)?;
-    let old = state.prefs_snapshot().hotkeys;
+    let mut prefs = sanitize_prefs(prefs).map_err(msg)?;
+    let current = state.prefs_snapshot();
+    // The shell owns these two; a window's copy may be stale (see `set_overlay_opacity`).
+    prefs.overlay_bounds = current.overlay_bounds;
+    prefs.overlay_opacity = current.overlay_opacity;
+    let old = current.hotkeys;
     if prefs.hotkeys != old {
         if let Err(e) = hotkeys::apply(&app, &prefs.hotkeys) {
             if let Err(e2) = hotkeys::apply(&app, &old) {
@@ -86,7 +91,9 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
     let prefs = sanitize_prefs(prefs).map_err(msg)?;
     match target {
         TestTarget::Answer => {
-            proctal_core::providers::check_connection(state.factory.as_ref(), &prefs).await.map_err(msg)
+            proctal_core::providers::check_connection(state.factory.as_ref(), &prefs)
+                .await
+                .map_err(msg)
         }
         TestTarget::Transcription => {
             let conn = proctal_core::providers::transcription_connection(
@@ -94,7 +101,9 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
                 &prefs,
             )
             .map_err(msg)?;
-            proctal_core::providers::ws::check_realtime(&conn).await.map_err(msg)
+            proctal_core::providers::ws::check_realtime(&conn)
+                .await
+                .map_err(msg)
         }
     }
 }
@@ -102,14 +111,18 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
 /// Re-validates (https / mailto only), then asks before opening in the default app.
 #[tauri::command]
 pub fn open_link(app: AppHandle, url: String) -> Res<()> {
-    let url = security::validate_link(&url).ok_or_else(|| "That link type isn't allowed.".to_string())?;
+    let url =
+        security::validate_link(&url).ok_or_else(|| "That link type isn't allowed.".to_string())?;
     let target = url.to_string();
     let shown: String = target.chars().take(200).collect();
     let app2 = app.clone();
     app.dialog()
         .message(format!("Open this link in your browser?\n\n{shown}"))
         .title("Open link")
-        .buttons(MessageDialogButtons::OkCancelCustom("Open".into(), "Cancel".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Open".into(),
+            "Cancel".into(),
+        ))
         .show(move |yes| {
             if yes {
                 if let Err(e) = app2.opener().open_url(&target, None::<&str>) {
@@ -133,19 +146,33 @@ fn check_account(account: &str) -> Res<()> {
 pub fn secret_set(state: S<'_>, account: String, value: Option<String>) -> Res<()> {
     check_account(&account)?;
     let value = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-    state.platform.secrets.set(&account, value.as_deref()).map_err(msg)
+    state
+        .platform
+        .secrets
+        .set(&account, value.as_deref())
+        .map_err(msg)
 }
 
 #[tauri::command(async)]
 pub fn secret_has(state: S<'_>, account: String) -> Res<bool> {
     check_account(&account)?;
-    Ok(state.platform.secrets.get(&account).map_err(msg)?.is_some_and(|v| !v.is_empty()))
+    Ok(state
+        .platform
+        .secrets
+        .get(&account)
+        .map_err(msg)?
+        .is_some_and(|v| !v.is_empty()))
 }
 
 /// Captures the display under the pointer and hands the JPEG to the engine
 /// (`AddImage`); the thumbnail comes back as `EngineEvent::Images`.
 pub async fn capture_into_engine(state: &AppState) -> Result<(), ProctalError> {
-    let att = state.platform.capture.capture_display_under_pointer().await?;
+    let att = state
+        .platform
+        .capture
+        .capture_display_under_pointer()
+        .await?;
+    state.hub.images.push_pending(att.jpeg.to_vec());
     state.perform(UserAction::AddImage(att.jpeg));
     Ok(())
 }
@@ -168,8 +195,102 @@ pub fn add_image(state: S<'_>, request: Request<'_>) -> Res<()> {
     if !is_supported_image(bytes) {
         return Err("Use a PNG, JPEG or WebP image.".into());
     }
+    state.hub.images.push_pending(bytes.to_vec());
     state.perform(UserAction::AddImage(bytes.clone().into()));
     Ok(())
+}
+
+/// The full-size bytes behind an attached image's thumbnail (for the preview and crop).
+#[tauri::command]
+pub fn get_image_bytes(state: S<'_>, id: String) -> Res<tauri::ipc::Response> {
+    let bytes = state
+        .hub
+        .images
+        .get(&id)
+        .ok_or_else(|| "The full-size image isn't available.".to_string())?;
+    Ok(tauri::ipc::Response::new(bytes.as_ref().clone()))
+}
+
+/// Re-attaches the images in `ids` order (remove all, add back the stored originals), so the
+/// model sees them in the order the user arranged.
+#[tauri::command]
+pub fn reorder_images(state: S<'_>, ids: Vec<String>) -> Res<()> {
+    let mut stored = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let bytes = state
+            .hub
+            .images
+            .get(id)
+            .ok_or_else(|| "Can't reorder: an image's original isn't available.".to_string())?;
+        stored.push((Uuid::parse_str(id).map_err(msg)?, bytes));
+    }
+    for (id, _) in &stored {
+        state.perform(UserAction::RemoveImage { id: *id });
+    }
+    for (_, bytes) in stored {
+        state.hub.images.push_pending(bytes.as_ref().clone());
+        state.perform(UserAction::AddImage(bytes.as_ref().clone().into()));
+    }
+    Ok(())
+}
+
+/// Live preview (`save: false`) or final value (`save: true`) of the overlay opacity. Saved
+/// here rather than through `set_prefs` so the overlay and the main window cannot overwrite
+/// each other with stale copies.
+#[tauri::command(async)]
+pub fn set_overlay_opacity(app: AppHandle, value: f32, save: bool) -> Res<()> {
+    if !value.is_finite() {
+        return Err("Opacity must be a number.".into());
+    }
+    shell::set_overlay_opacity(&app, value, save);
+    Ok(())
+}
+
+/// Native Copy / Select all menu for selectable text (the web view's own menu is suppressed).
+#[tauri::command(async)]
+pub fn show_context_menu(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    has_selection: bool,
+) -> Res<()> {
+    use tauri::menu::{Menu, MenuItem};
+    let label = window.label().to_string();
+    let copy = MenuItem::with_id(
+        &app,
+        format!("ctx-copy:{label}"),
+        "Copy",
+        has_selection,
+        None::<&str>,
+    )
+    .map_err(msg)?;
+    let all = MenuItem::with_id(
+        &app,
+        format!("ctx-all:{label}"),
+        "Select all",
+        true,
+        None::<&str>,
+    )
+    .map_err(msg)?;
+    let menu = Menu::with_items(&app, &[&copy, &all]).map_err(msg)?;
+    menu.popup(window.as_ref().window()).map_err(msg)
+}
+
+/// Handles a click on the menu above: runs the matching edit command in that window.
+pub fn on_menu_event(app: &AppHandle, id: &str) {
+    let Some((action, label)) = id.split_once(':') else {
+        return;
+    };
+    let Some(w) = app.get_webview_window(label) else {
+        return;
+    };
+    let js = match action {
+        "ctx-copy" => "document.execCommand('copy')",
+        "ctx-all" => {
+            "(()=>{const t=(window.__ctxTarget||document.body);const r=document.createRange();r.selectNodeContents(t);const s=getSelection();s.removeAllRanges();s.addRange(r)})()"
+        }
+        _ => return,
+    };
+    let _ = w.eval(js);
 }
 
 /// Magic-number check: PNG, JPEG, or WebP (`RIFF....WEBP`).
@@ -215,19 +336,69 @@ pub async fn import_document(state: S<'_>, request: Request<'_>) -> Res<ContextD
         return Err("Couldn't import the document: no file data was sent.".into());
     };
     if bytes.len() > MAX_DOC_BYTES {
-        return Err("That file is larger than 10 MB. Choose a smaller file or paste the text instead.".into());
+        return Err(
+            "That file is larger than 10 MB. Choose a smaller file or paste the text instead."
+                .into(),
+        );
     }
-    let raw = request.headers().get("x-doc-name").and_then(|v| v.to_str().ok()).unwrap_or("document");
-    let name = percent_encoding::percent_decode_str(raw).decode_utf8_lossy().into_owned();
+    let raw = request
+        .headers()
+        .get("x-doc-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("document");
+    let name = percent_encoding::percent_decode_str(raw)
+        .decode_utf8_lossy()
+        .into_owned();
+    import_named(&state, name, bytes.clone()).await
+}
+
+async fn import_named(state: &AppState, name: String, bytes: Vec<u8>) -> Res<ContextDocument> {
     let kind = guess_kind(&name);
-    let bytes = bytes.clone();
-    let doc = tauri::async_runtime::spawn_blocking(move || proctal_core::import::import_bytes(&name, &bytes, kind))
-        .await
-        .map_err(msg)?
-        .map_err(msg)?;
+    let doc = tauri::async_runtime::spawn_blocking(move || {
+        proctal_core::import::import_bytes(&name, &bytes, kind)
+    })
+    .await
+    .map_err(msg)?
+    .map_err(msg)?;
     let saved = doc.clone();
-    state.with_documents(|store| Ok((store.upsert(saved)?, ()))).map_err(msg)?;
+    state
+        .with_documents(|store| Ok((store.upsert(saved)?, ())))
+        .map_err(msg)?;
     Ok(doc)
+}
+
+/// Opens the system file picker (dialog plugin), reads the chosen files here and imports them.
+/// An empty list means the picker was cancelled.
+#[tauri::command]
+pub async fn pick_documents(app: AppHandle, state: S<'_>) -> Res<Vec<ContextDocument>> {
+    let picker = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        picker
+            .dialog()
+            .file()
+            .set_title("Import documents")
+            .add_filter("Documents", &["pdf", "docx", "txt", "md"])
+            .blocking_pick_files()
+    })
+    .await
+    .map_err(msg)?;
+    let mut out = Vec::new();
+    for file in picked.unwrap_or_default() {
+        let path = file.into_path().map_err(msg)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "document".into());
+        if std::fs::metadata(&path).map_err(msg)?.len() > MAX_DOC_BYTES as u64 {
+            return Err(
+                "That file is larger than 10 MB. Choose a smaller file or paste the text instead."
+                    .into(),
+            );
+        }
+        let bytes = std::fs::read(&path).map_err(msg)?;
+        out.push(import_named(&state, name, bytes).await?);
+    }
+    Ok(out)
 }
 
 /// The UI sends `id: ""` to create; Rust then assigns the id and import time.
@@ -243,10 +414,15 @@ pub struct DocInput {
 
 #[tauri::command(async)]
 pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
-    let id = if doc.id.trim().is_empty() { None } else { Some(Uuid::parse_str(doc.id.trim()).map_err(msg)?) };
+    let id = if doc.id.trim().is_empty() {
+        None
+    } else {
+        Some(Uuid::parse_str(doc.id.trim()).map_err(msg)?)
+    };
     let out = state
         .with_documents(|store| {
-            let (out, docs) = store.save_input(id, doc.title, doc.kind, doc.text, doc.imported_at)?;
+            let (out, docs) =
+                store.save_input(id, doc.title, doc.kind, doc.text, doc.imported_at)?;
             Ok((docs, out))
         })
         .map_err(msg)?;
@@ -256,19 +432,27 @@ pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
 #[tauri::command(async)]
 pub fn delete_document(state: S<'_>, id: String) -> Res<()> {
     let id = Uuid::parse_str(&id).map_err(msg)?;
-    state.with_documents(|store| Ok((store.remove(id)?, ()))).map_err(msg)
+    state
+        .with_documents(|store| Ok((store.remove(id)?, ())))
+        .map_err(msg)
 }
 
 // ---- History ----
 
 #[tauri::command(async)]
 pub fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<HistoryEntry>> {
-    state.history.search(query.as_deref().unwrap_or(""), 0, usize::MAX).map_err(msg)
+    state
+        .history
+        .search(query.as_deref().unwrap_or(""), 0, usize::MAX)
+        .map_err(msg)
 }
 
 #[tauri::command(async)]
 pub fn delete_history(state: S<'_>, id: String) -> Res<()> {
-    state.history.delete(Uuid::parse_str(&id).map_err(msg)?).map_err(msg)
+    state
+        .history
+        .delete(Uuid::parse_str(&id).map_err(msg)?)
+        .map_err(msg)
 }
 
 #[tauri::command(async)]

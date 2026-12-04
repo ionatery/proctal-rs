@@ -12,7 +12,10 @@ fn main() {
             Err(e) => println!("{sp:?} list failed: {e}"),
         }
     }
-    println!("bad id -> {:?}", futures::executor::block_on(p.audio.open(Speaker::Interviewer, Some("nope".into()))).err());
+    println!(
+        "bad id -> {:?}",
+        futures::executor::block_on(p.audio.open(Speaker::Interviewer, Some("nope".into()))).err()
+    );
     let mut handles = Vec::new();
     for sp in [Speaker::Interviewer, Speaker::Candidate] {
         let audio = p.audio.clone();
@@ -44,8 +47,15 @@ fn main() {
     for h in handles {
         let _ = h.join();
     }
-    println!("mic permission: {:?}", p.permissions.status(proctal_core::contracts::Permission::Microphone));
-    println!("reduce transparency: {}", p.appearance.reduce_transparency());
+    println!(
+        "mic permission: {:?}",
+        p.permissions
+            .status(proctal_core::contracts::Permission::Microphone)
+    );
+    println!(
+        "reduce transparency: {}",
+        p.appearance.reduce_transparency()
+    );
 }
 #[cfg(not(windows))]
 fn main() {}

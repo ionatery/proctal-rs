@@ -7,6 +7,8 @@
   text-wrap: pretty;
   font-feature-settings: 'kern', 'liga', 'calt';
 }
+/* Code stays literal: `<=` and `->` must not turn into ligatures (font-feature-settings would otherwise win over font-variant-ligatures). */
+.md :is(code, pre, .shiki) { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 0.75em; }
@@ -29,13 +31,12 @@
   border-start-end-radius: var(--r-control);
   border-end-end-radius: var(--r-control);
 }
-.md code { font-family: var(--font-mono); font-size: 0.87em; background: var(--code-bg); padding: 0.12em 0.38em; border-radius: 6px; font-variant-ligatures: none; }
+.md code { font-family: var(--font-mono); font-size: 0.87em; background: var(--code-bg); padding: 0.1em 0.26em; margin-inline: 0.03em; border-radius: 6px; }
 
 /* Tables: rounded outline, quiet header, tabular numbers. */
 .md table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
+  display: table;
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   margin: 0 0 0.9em;
@@ -48,15 +49,20 @@
 .md tr:last-child td { border-bottom: 0; }
 .md th { font-weight: 600; background: var(--code-bg); color: var(--text-2); font-size: 0.92em; }
 
+/* A table wider than the panel scrolls sideways inside its own block, with a thin visible bar as the hint. */
+.md .md-block:has(> table) { overflow-x: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent; }
+.md .md-block > table { min-width: max-content; }
 /* Horizontal scroll shadow: Markdown.svelte toggles data-sl / data-sr on scrollers; the edge fades out via mask. */
-.md :is(.code-block pre, .math-block) {
+.md :is(.code-block pre, .math-block, .md-block:has(> table)) {
   --fl: 0px;
   --fr: 0px;
   -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
   mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
 }
-.md :is(.code-block pre, .math-block)[data-sl] { --fl: 22px; }
-.md :is(.code-block pre, .math-block)[data-sr] { --fr: 22px; }
+.md :is(.code-block pre, .math-block, .md-block:has(> table))[data-sl] { --fl: 22px; }
+.md :is(.code-block pre, .math-block, .md-block:has(> table))[data-sr] { --fr: 22px; }
+/* Code blocks keep a thin visible bar too: the fade alone is easy to miss at 400 px. */
+.md .code-block pre { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 30%, transparent) transparent; }
 
 /* Code blocks: header strip with language chip and a copy button that acknowledges the click. */
 .md .code-block { margin: 0 0 0.9em; border: var(--hair) solid var(--hairline); border-radius: var(--r-group); background: var(--code-bg); overflow: hidden; box-shadow: inset 0 1px 0 var(--glass-highlight); }
@@ -72,8 +78,7 @@
 .md .code-copy[data-copied] { color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, transparent); animation: copied var(--dur-3) var(--spring-bouncy); }
 .md .code-copy[data-copied]::before { content: '\2713'; display: inline-block; margin-inline-end: 4px; animation: pop var(--dur-2) var(--spring-bouncy) both; }
 @keyframes copied { 40% { transform: scale(1.08); } }
-.md .code-block pre { margin: 0; padding: var(--s3) var(--s4); overflow-x: auto; background: transparent !important; tab-size: 4; scrollbar-width: none; }
-.md .code-block pre::-webkit-scrollbar { display: none; }
+.md .code-block pre { margin: 0; padding: var(--s3) var(--s4); overflow-x: auto; background: transparent !important; tab-size: 4; }
 .md .code-block pre code { background: none; padding: 0; font-size: 0.84em; line-height: 1.55; white-space: pre; }
 .md .shiki span { color: var(--shiki-light); }
 @media (prefers-color-scheme: dark) { .md .shiki span { color: var(--shiki-dark); } }
@@ -127,3 +132,5 @@
 @media (prefers-reduced-motion: reduce) {
   .md.streaming > .md-block:last-child > :last-child::after { animation: none; }
 }
+
+.inline-math .katex { font-size: 1.05em; }

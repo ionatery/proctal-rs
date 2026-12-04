@@ -29,6 +29,11 @@
     'clear_history',
     'permission_status',
     'request_permission',
+    'set_overlay_opacity',
+    'pick_documents',
+    'show_context_menu',
+    'get_image_bytes',
+    'reorder_images',
     // Needed by `data-tauri-drag-region`.
     'plugin:window|start_dragging',
   ]);
@@ -49,6 +54,7 @@
     'NextQuestion',
     'EndPractice',
     'CopyAnswer',
+    'FollowUp',
   ]);
   const SECRET_ACCOUNTS = new Set(['api-key', 'transcribe-api-key']);
   const PERMISSIONS = new Set(['Microphone', 'SystemAudio', 'ScreenRecording']);
@@ -69,6 +75,7 @@
       need(isObj(a.action) && ACTION_KINDS.has(a.action.kind), 'unknown action');
       if (a.action.kind === 'RemoveImage') need(typeof a.action.id === 'string' && UUID.test(a.action.id), 'bad image id');
       if (a.action.kind === 'Answer') need(a.action.typed === null || isStr(a.action.typed), 'bad question');
+      if (a.action.kind === 'FollowUp') need(isStr(a.action.text, 8192), 'bad follow-up');
     },
     subscribe_events: (a) => need(a.onEvent !== undefined, 'missing channel'),
     subscribe_phase: (a) => need(a.onEvent !== undefined, 'missing channel'),
@@ -92,6 +99,13 @@
     delete_history: (a) => need(isStr(a.id, 64) && UUID.test(a.id), 'bad id'),
     permission_status: (a) => need(PERMISSIONS.has(a.permission), 'bad permission'),
     request_permission: (a) => need(PERMISSIONS.has(a.permission), 'bad permission'),
+    set_overlay_opacity: (a) => {
+      need(typeof a.value === 'number' && a.value >= 0.35 && a.value <= 1, 'bad opacity');
+      need(typeof a.save === 'boolean', 'bad save flag');
+    },
+    show_context_menu: (a) => need(typeof a.hasSelection === 'boolean', 'bad selection flag'),
+    get_image_bytes: (a) => need(isStr(a.id, 64) && UUID.test(a.id), 'bad image id'),
+    reorder_images: (a) => need(Array.isArray(a.ids) && a.ids.length <= 64 && a.ids.every((x) => isStr(x, 64) && UUID.test(x)), 'bad image ids'),
   };
 
   window.__TAURI_ISOLATION_HOOK__ = (message) => {

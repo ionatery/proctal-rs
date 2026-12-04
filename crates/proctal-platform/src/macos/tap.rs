@@ -46,7 +46,9 @@ extern "C" fn io_proc(
     _output_time: &cat::AudioTimeStamp,
     ctx: Option<&mut Ctx>,
 ) -> os::Status {
-    let Some(ctx) = ctx else { return os::Status::default() };
+    let Some(ctx) = ctx else {
+        return os::Status::default();
+    };
     let n = (input.number_buffers as usize).min(MAX_BUFFERS);
     if n == 0 {
         return os::Status::default();
@@ -185,7 +187,11 @@ pub fn cleanup_orphans() {
     match ca::System::taps() {
         Ok(taps) => {
             for t in taps {
-                let ours = t.desc().ok().and_then(|d| d.name()).is_some_and(|n| n.to_string() == TAP_NAME);
+                let ours = t
+                    .desc()
+                    .ok()
+                    .and_then(|d| d.name())
+                    .is_some_and(|n| n.to_string() == TAP_NAME);
                 if ours {
                     // SAFETY: `t` is a tap id just listed by the HAL; destroying a stale id only
                     // returns an error status.
@@ -227,7 +233,9 @@ pub fn start_system_tap(ctx: &mut Ctx) -> Result<Box<dyn Source>> {
     desc.set_name(Some(&*name));
     desc.set_private(true);
     let tap = desc.create_process_tap().map_err(|e| {
-        ProctalError::Device(format!("could not create the system audio tap ({e:?}). macOS 14.2 or later is required"))
+        ProctalError::Device(format!(
+            "could not create the system audio tap ({e:?}). macOS 14.2 or later is required"
+        ))
     })?;
     ACTIVE_TAPS.fetch_add(1, Ordering::AcqRel);
     // From here on `guard` owns the counter increment, whatever path we exit through.
@@ -246,8 +254,12 @@ pub fn start_system_tap(ctx: &mut Ctx) -> Result<Box<dyn Source>> {
 
     let output = ca::System::default_output_device().map_err(dev_err)?;
     let output_uid = output.uid().map_err(dev_err)?;
-    let sub_device = cf::DictionaryOf::with_keys_values(&[sub_keys::uid()], &[output_uid.as_type_ref()]);
-    let sub_tap = cf::DictionaryOf::with_keys_values(&[sub_keys::uid()], &[tap.uid().map_err(dev_err)?.as_type_ref()]);
+    let sub_device =
+        cf::DictionaryOf::with_keys_values(&[sub_keys::uid()], &[output_uid.as_type_ref()]);
+    let sub_tap = cf::DictionaryOf::with_keys_values(
+        &[sub_keys::uid()],
+        &[tap.uid().map_err(dev_err)?.as_type_ref()],
+    );
 
     let dict = cf::DictionaryOf::with_keys_values(
         &[
@@ -284,15 +296,24 @@ pub fn start_system_tap(ctx: &mut Ctx) -> Result<Box<dyn Source>> {
     let started = ca::device_start(agg, Some(proc_id)).map_err(dev_err)?;
 
     guard.0 = false; // ownership of the counter moves into TapSession
-    Ok(Box::new(TapSession(Some(Running { started: Some(started), proc_id, rate, tap: Some(tap) }))))
+    Ok(Box::new(TapSession(Some(Running {
+        started: Some(started),
+        proc_id,
+        rate,
+        tap: Some(tap),
+    }))))
 }
 
 /// True when some other process currently has audio output running. Used to tell "nothing is
 /// playing" from "the tap is blind" when the tap only yields zeros.
 pub fn other_process_is_playing() -> bool {
     let me = std::process::id() as i32;
-    let Ok(procs) = ca::System::processes() else { return true };
-    procs.iter().any(|p| p.pid().map_or(true, |pid| pid != me) && p.is_running_output().unwrap_or(false))
+    let Ok(procs) = ca::System::processes() else {
+        return true;
+    };
+    procs
+        .iter()
+        .any(|p| p.pid().map_or(true, |pid| pid != me) && p.is_running_output().unwrap_or(false))
 }
 
 // ---------------------------------------------------------------------------
@@ -301,12 +322,20 @@ pub fn other_process_is_playing() -> bool {
 
 fn input_channels(d: &ca::Device) -> usize {
     d.input_stream_cfg()
-        .map(|cfg| cfg.buffers().iter().map(|b| b.number_channels as usize).sum())
+        .map(|cfg| {
+            cfg.buffers()
+                .iter()
+                .map(|b| b.number_channels as usize)
+                .sum()
+        })
         .unwrap_or(0)
 }
 
 pub fn list_input_devices() -> Result<Vec<proctal_core::contracts::AudioDevice>> {
-    let default_uid = ca::System::default_input_device().ok().and_then(|d| d.uid().ok()).map(|u| u.to_string());
+    let default_uid = ca::System::default_input_device()
+        .ok()
+        .and_then(|d| d.uid().ok())
+        .map(|u| u.to_string());
     let mut out = Vec::new();
     for d in ca::System::devices().map_err(dev_err)? {
         if input_channels(&d) == 0 {
@@ -317,9 +346,16 @@ pub fn list_input_devices() -> Result<Vec<proctal_core::contracts::AudioDevice>>
         if id == AGG_NAME || d.name().is_ok_and(|n| n.to_string() == AGG_NAME) {
             continue;
         }
-        let name = d.name().map(|n| n.to_string()).unwrap_or_else(|_| id.clone());
+        let name = d
+            .name()
+            .map(|n| n.to_string())
+            .unwrap_or_else(|_| id.clone());
         let is_default = default_uid.as_deref() == Some(id.as_str());
-        out.push(proctal_core::contracts::AudioDevice { id, name, is_default });
+        out.push(proctal_core::contracts::AudioDevice {
+            id,
+            name,
+            is_default,
+        });
     }
     Ok(out)
 }
@@ -337,11 +373,18 @@ pub fn start_mic(device: Option<&str>, ctx: &mut Ctx) -> Result<Box<dyn Source>>
         None => ca::System::default_input_device().map_err(dev_err)?,
     };
     if input_channels(&dev) == 0 {
-        return Err(ProctalError::Device("device is not valid for this audio source".into()));
+        return Err(ProctalError::Device(
+            "device is not valid for this audio source".into(),
+        ));
     }
     let asbd = dev.input_asbd().map_err(dev_err)?;
     require_f32(&asbd, "the microphone")?;
-    let rate = dev.actual_sample_rate().ok().filter(|r| *r > 0.0).unwrap_or(asbd.sample_rate).round() as u32;
+    let rate = dev
+        .actual_sample_rate()
+        .ok()
+        .filter(|r| *r > 0.0)
+        .unwrap_or(asbd.sample_rate)
+        .round() as u32;
 
     let proc_id = dev.create_io_proc_id(io_proc, Some(ctx)).map_err(dev_err)?;
     // On failure the proc id is destroyed by the caller dropping nothing: do it here.
@@ -352,5 +395,10 @@ pub fn start_mic(device: Option<&str>, ctx: &mut Ctx) -> Result<Box<dyn Source>>
             return Err(dev_err(e));
         }
     };
-    Ok(Box::new(Running { started: Some(started), proc_id, rate, tap: None }))
+    Ok(Box::new(Running {
+        started: Some(started),
+        proc_id,
+        rate,
+        tap: None,
+    }))
 }

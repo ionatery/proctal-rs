@@ -46,7 +46,10 @@ fn import_file(path: &Path, kind: DocKind) -> Result<ContextDocument> {
         return Err(err("files must be smaller than 10 MB"));
     }
     let bytes = std::fs::read(path).map_err(|e| err(format!("can't read the file ({e})")))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "document".into());
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "document".into());
     import_bytes(&name, &bytes, kind)
 }
 
@@ -79,7 +82,9 @@ pub fn extract_text(name: &str, bytes: &[u8]) -> Result<String> {
     };
     let text = tidy(&raw);
     if text.chars().filter(|c| c.is_alphabetic()).count() < MIN_LETTERS {
-        return Err(err("no useful text was found; this may be a scanned document"));
+        return Err(err(
+            "no useful text was found; this may be a scanned document",
+        ));
     }
     if text.chars().count() > MAX_TEXT_CHARS {
         return Err(err("this document is too long; import a focused extract"));
@@ -89,7 +94,10 @@ pub fn extract_text(name: &str, bytes: &[u8]) -> Result<String> {
 
 /// Normalises newlines, trims trailing spaces and collapses runs of blank lines.
 fn tidy(raw: &str) -> String {
-    let raw = raw.trim_start_matches('\u{feff}').replace("\r\n", "\n").replace('\r', "\n");
+    let raw = raw
+        .trim_start_matches('\u{feff}')
+        .replace("\r\n", "\n")
+        .replace('\r', "\n");
     let mut out = String::with_capacity(raw.len());
     let mut blank = 0;
     for line in raw.lines() {
@@ -117,7 +125,8 @@ fn pdf_text(bytes: &[u8]) -> Result<String> {
 }
 
 fn docx_text(bytes: &[u8]) -> Result<String> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| err("this isn't a valid DOCX file"))?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
+        .map_err(|_| err("this isn't a valid DOCX file"))?;
     let entry = zip
         .by_name("word/document.xml")
         .map_err(|_| err("this DOCX has no document content"))?;
@@ -189,7 +198,9 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
     }
 
     #[test]
@@ -204,21 +215,29 @@ mod tests {
     #[test]
     fn imports_docx_paragraphs_entities_and_tabs() {
         let d = import_file(&fixture("sample.docx"), DocKind::Resume).unwrap();
-        assert_eq!(d.text, "Jane Doe\nStaff engineer at Acme & Sons\nSkills:\tRust, Kubernetes");
+        assert_eq!(
+            d.text,
+            "Jane Doe\nStaff engineer at Acme & Sons\nSkills:\tRust, Kubernetes"
+        );
     }
 
     #[test]
     fn guesses_kind_from_file_name() {
         assert_eq!(guess_kind("Jane_Resume.pdf"), DocKind::Resume);
         assert_eq!(guess_kind("my-CV.docx"), DocKind::Resume);
-        assert_eq!(guess_kind("Senior job posting.txt"), DocKind::JobDescription);
+        assert_eq!(
+            guess_kind("Senior job posting.txt"),
+            DocKind::JobDescription
+        );
         assert_eq!(guess_kind("notes.md"), DocKind::Notes);
     }
 
     #[test]
     fn oversized_documents_are_rejected() {
         let big = vec![b'a'; MAX_DOC_BYTES + 1];
-        assert!(matches!(extract_text("a.txt", &big), Err(ProctalError::Import(m)) if m.contains("10 MB")));
+        assert!(
+            matches!(extract_text("a.txt", &big), Err(ProctalError::Import(m)) if m.contains("10 MB"))
+        );
     }
 
     /// F1: a damaged PDF must come back as an error, never a panic (the release profile must
@@ -255,14 +274,23 @@ mod tests {
                 other => panic!("{name}: {other:?}"),
             }
         }
-        assert!(matches!(import_file(Path::new("does-not-exist.txt"), DocKind::Notes), Err(ProctalError::Import(_))));
+        assert!(matches!(
+            import_file(Path::new("does-not-exist.txt"), DocKind::Notes),
+            Err(ProctalError::Import(_))
+        ));
     }
 
     #[test]
     fn rejects_overlong_text_and_tidies_whitespace() {
         let long = "word ".repeat(40_000);
-        assert!(matches!(extract_text("a.txt", long.as_bytes()), Err(ProctalError::Import(m)) if m.contains("too long")));
-        let t = extract_text("a.txt", b"\xEF\xBB\xBFHello there world\r\n\r\n\r\n\r\nSecond paragraph  \r\n").unwrap();
+        assert!(
+            matches!(extract_text("a.txt", long.as_bytes()), Err(ProctalError::Import(m)) if m.contains("too long"))
+        );
+        let t = extract_text(
+            "a.txt",
+            b"\xEF\xBB\xBFHello there world\r\n\r\n\r\n\r\nSecond paragraph  \r\n",
+        )
+        .unwrap();
         assert_eq!(t, "Hello there world\n\nSecond paragraph");
     }
 }

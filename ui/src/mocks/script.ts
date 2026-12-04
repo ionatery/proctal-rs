@@ -73,3 +73,6 @@ export const MOCK_FEEDBACK = {
   improve: ['Give one concrete number from a past project.', 'Close with the result, not only the method.'],
   model_answer: MOCK_ANSWER,
 };
+
+/** Likely interviewer follow-ups, as `EngineEvent::Suggestions` delivers them. */
+export const MOCK_SUGGESTIONS = ['What is the time complexity?', 'How would you handle collisions?', 'Can you do it in O(1) space?'];

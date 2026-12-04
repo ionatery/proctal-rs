@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import Icon from '../design/Icon.svelte';
   import ImageStrip from '../design/ImageStrip.svelte';
-  import { listenForImages } from '../design/imageInput';
+  import { installContextMenu } from '../design/contextMenu';
+  import { imageLimitMessage, imageRoom, listenForImages } from '../design/imageInput';
   import type { IconName } from '../design/icons';
   import { transition } from '../design/vt';
   import { getPrefs, phase, secretHas, setPrefs, subscribe, type AppPreferences } from '../ipc';
@@ -15,12 +16,13 @@
   import ContextPage from './pages/ContextPage.svelte';
   import HistoryPage from './pages/HistoryPage.svelte';
   import HomePage from './pages/HomePage.svelte';
+  import OverlayPage from './pages/OverlayPage.svelte';
   import OnboardingPage from './pages/OnboardingPage.svelte';
   import PracticePage from './pages/PracticePage.svelte';
   import ShortcutsPage from './pages/ShortcutsPage.svelte';
   import './main.css';
 
-  type Id = 'home' | 'context' | 'practice' | 'answers' | 'audio' | 'connection' | 'shortcuts' | 'history';
+  type Id = 'home' | 'context' | 'practice' | 'answers' | 'overlay' | 'audio' | 'connection' | 'shortcuts' | 'history';
   const groups: { items: { id: Id; label: string; icon: IconName; blurb: string }[] }[] = [
     { items: [{ id: 'home', label: 'Home', icon: 'home', blurb: 'Start a practice session or pick up where you left off.' }] },
     {
@@ -28,13 +30,14 @@
         { id: 'context', label: 'Context', icon: 'context', blurb: 'Add your résumé and the job description so questions are grounded in them.' },
         { id: 'practice', label: 'Practice', icon: 'practice', blurb: 'Answer interview questions aloud and get a rubric score.' },
         { id: 'answers', label: 'Answers', icon: 'answers', blurb: 'Choose how answers are structured and which language code uses.' },
+        { id: 'overlay', label: 'Overlay', icon: 'overlay', blurb: 'How transparent the overlay is, and how to move it.' },
       ],
     },
     {
       items: [
         { id: 'audio', label: 'Audio', icon: 'audio', blurb: 'Pick the microphone and system audio device, and check that levels move.' },
         { id: 'connection', label: 'Connection', icon: 'connection', blurb: 'Connect to Azure OpenAI or the OpenAI API.' },
-        { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', blurb: 'Up to five global shortcuts.' },
+        { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', blurb: 'Up to six global shortcuts.' },
       ],
     },
     { items: [{ id: 'history', label: 'History', icon: 'history', blurb: 'Review earlier answers and practice sessions.' }] },
@@ -86,6 +89,13 @@
 
   // One engine subscription for the window's lifetime, so a practice session survives page changes.
   const store = new EngineStore();
+  // Engine errors surface as a toast here (the overlay shows them as its own notice).
+  $effect(() => {
+    const n = store.notice;
+    if (!n) return;
+    toast(n, 'err');
+    store.dismissNotice();
+  });
   onMount(() => {
     void getPrefs().then(async (p) => {
       prefs = p;
@@ -97,7 +107,12 @@
       }
       if (!done && (!p.endpoint.trim() || !(await secretHas('api-key')))) onboarding = true;
     });
-    const offs = [subscribe(store.apply), phase(store.applyPhase), listenForImages((m) => toast(m, 'err'), (over) => (dropping = over))];
+    const offs = [
+      subscribe(store.apply),
+      phase(store.applyPhase),
+      listenForImages((m) => toast(m, 'err'), (over) => (dropping = over), () => imageRoom(store.images.length)),
+      installContextMenu(),
+    ];
     return () => offs.forEach((off) => off());
   });
 </script>
@@ -130,12 +145,12 @@
       <div class="page">
         <h1>{current.label}</h1>
         <p class="blurb">{current.blurb}</p>
-        <ImageStrip images={store.images} label="Images attached to the next answer" />
+        <ImageStrip images={store.images} label="Images attached to the next answer" onerror={(m) => toast(m || imageLimitMessage, 'err')} />
 
         {#if active === 'context'}
           <ContextPage />
         {:else if active === 'practice'}
-          <PracticePage {store} />
+          {#if prefs}<PracticePage {store} {prefs} {patch} />{/if}
         {:else if active === 'history'}
           {#if prefs}<HistoryPage {prefs} {patch} />{/if}
         {:else if prefs}
@@ -145,6 +160,8 @@
             <ConnectionPage {prefs} onsaved={(p) => (prefs = p)} />
           {:else if active === 'answers'}
             <AnswersPage {prefs} {patch} />
+          {:else if active === 'overlay'}
+            <OverlayPage {prefs} {patch} />
           {:else if active === 'audio'}
             <AudioPage {prefs} {patch} />
           {:else if active === 'shortcuts'}

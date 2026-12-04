@@ -24,6 +24,8 @@ export class EngineStore {
   /** Largest remaining_s seen for the current question: the ring's full scale. */
   practiceTotal = $state(0);
   feedback = $state<PracticeFeedback | null>(null);
+  /** Suggested follow-up questions for the answer (or practice feedback) on screen. */
+  suggestions = $state<string[]>([]);
   /** Speakers whose live transcription is reconnecting (cleared by their next caption). */
   reconnecting = $state<Speaker[]>([]);
   /** The practice step, or null outside a practice session. */
@@ -54,6 +56,7 @@ export class EngineStore {
           this.answer = '';
           this.streaming = true;
           this.notice = null;
+          this.suggestions = [];
         } else if (a.answer_id === this.answerId) {
           if (a.kind === 'Delta') this.answer += a.text;
           // A Done after Cancel is a normal end: the partial answer stays, no notice.
@@ -67,6 +70,10 @@ export class EngineStore {
       }
       case 'Practice':
         this.applyPractice(e.data);
+        break;
+      case 'Suggestions':
+        // Chips arrive after Done, for one answer: anything for an answer that was replaced meanwhile is dropped.
+        if (e.data.answer_id === this.answerId) this.suggestions = e.data.items;
         break;
       case 'Images':
         this.images = e.data;
@@ -85,6 +92,12 @@ export class EngineStore {
   private applyPractice(p: PracticeEvent) {
     if (p.kind === 'Question') {
       this.practiceQuestion = p;
+      // A new question starts clean: no earlier answer, error or chips under it.
+      this.question = '';
+      this.answer = '';
+      this.streaming = false;
+      this.notice = null;
+      this.suggestions = [];
       this.feedback = null;
       this.practiceTimer = null;
       this.practiceTotal = 0;
@@ -97,8 +110,16 @@ export class EngineStore {
     else {
       this.practiceQuestion = null;
       this.practiceTimer = null;
+      this.notice = null;
+      this.suggestions = [];
     }
   }
+
+  /** "Clear transcript": the engine drops its buffer, the rail empties with it. */
+  clearCaptions = () => {
+    this.captions = [];
+    this.reconnecting = [];
+  };
 
   dismissNotice = () => {
     this.notice = null;

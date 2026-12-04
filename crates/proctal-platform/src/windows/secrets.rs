@@ -13,7 +13,8 @@ fn entry(account: &str) -> Result<keyring_core::Entry> {
         Ok(store) => keyring_core::set_default_store(store),
         Err(e) => tracing::error!("credential store init failed: {e}"),
     });
-    keyring_core::Entry::new(SECRET_SERVICE, account).map_err(|e| ProctalError::Storage(e.to_string()))
+    keyring_core::Entry::new(SECRET_SERVICE, account)
+        .map_err(|e| ProctalError::Storage(e.to_string()))
 }
 
 impl SecretStore for WinSecrets {
@@ -28,7 +29,9 @@ impl SecretStore for WinSecrets {
     fn set(&self, account: &str, value: Option<&str>) -> Result<()> {
         let e = entry(account)?;
         match value {
-            Some(v) => e.set_password(v).map_err(|e| ProctalError::Storage(e.to_string())),
+            Some(v) => e
+                .set_password(v)
+                .map_err(|e| ProctalError::Storage(e.to_string())),
             None => match e.delete_credential() {
                 Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                 Err(e) => Err(ProctalError::Storage(e.to_string())),

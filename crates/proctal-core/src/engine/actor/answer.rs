@@ -10,7 +10,7 @@ impl Actor {
             Err(e) => return self.emit_error(e),
         };
         let images: Vec<Attachment> = if use_images {
-            self.images.iter().map(|(a, _)| a.clone()).collect()
+            self.images.iter().map(|(_, a, _)| a.clone()).collect()
         } else {
             Vec::new()
         };
@@ -38,26 +38,42 @@ impl Actor {
             images,
             json_schema: None,
         };
-        if let Some(old) = self.answer.take() {
-            old.cancel.cancel();
-        }
+        self.cancel_answer();
+        self.cancel_suggestions();
         let id = self.next_answer_id;
         self.next_answer_id += 1;
         let cancel = self.root.child_token();
-        self.answer = Some(InFlight { id, cancel: cancel.clone(), question: question.clone() });
-        self.emit(EngineEvent::Answer(AnswerChunk::Start { answer_id: id, question }));
+        self.answer = Some(InFlight {
+            id,
+            cancel: cancel.clone(),
+            question: question.clone(),
+        });
+        self.emit(EngineEvent::Answer(AnswerChunk::Start {
+            answer_id: id,
+            question,
+        }));
         self.refresh_phase();
-        tokio::spawn(run_answer(provider, req, cancel, self.events.clone(), self.tx.clone(), id));
+        tokio::spawn(run_answer(
+            provider,
+            req,
+            cancel,
+            self.events.clone(),
+            self.tx.clone(),
+            id,
+        ));
     }
 
     pub(super) fn on_answer_finished(&mut self, id: u64, result: Result<String>) {
         if !self.answer.as_ref().is_some_and(|a| a.id == id) {
             return;
         }
-        let Some(done) = self.answer.take() else { return };
+        let Some(done) = self.answer.take() else {
+            return;
+        };
         if let Ok(text) = result {
             self.conversation.push(done.question.clone(), text.clone());
             self.last_answer = Some(text.clone());
+            self.spawn_suggestions(done.id, &done.question, &text);
             if self.prefs().save_history {
                 self.append_history(HistoryEntry {
                     id: Uuid::new_v4(),
@@ -70,6 +86,40 @@ impl Actor {
             }
         }
         self.refresh_phase();
+    }
+
+    /// After `Done`, asks the fast model for likely interviewer follow-ups. Runs detached and
+    /// cancellable; any failure is logged and otherwise silent, and it never delays `Done`.
+    fn spawn_suggestions(&mut self, answer_id: u64, question: &str, answer: &str) {
+        let prefs = self.prefs();
+        if !prefs.suggest_follow_ups || answer.trim().is_empty() {
+            return;
+        }
+        let Ok(provider) = self.providers.answer(&prefs) else {
+            return;
+        };
+        let Ok(req) = suggestions::request(&prefs, &self.docs(), question, answer) else {
+            return;
+        };
+        let cancel = self.root.child_token();
+        self.suggest_cancel = Some(cancel.clone());
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let items = match collect(provider, req, cancel.clone()).await {
+                Ok(text) => suggestions::parse(&text),
+                Err(e) => {
+                    tracing::debug!("follow-up suggestions skipped: {e}");
+                    return;
+                }
+            };
+            if items.is_empty() {
+                return;
+            }
+            tokio::select! {
+                _ = cancel.cancelled() => {}
+                _ = events.send(EngineEvent::Suggestions { answer_id, items }) => {}
+            }
+        });
     }
 
     pub(super) fn append_history(&self, entry: HistoryEntry) {
@@ -145,20 +195,45 @@ async fn run_answer(
     match outcome {
         Ok(()) => {
             if !pending.is_empty() {
-                send_final(chunk(AnswerChunk::Delta { answer_id: id, text: pending })).await;
+                send_final(chunk(AnswerChunk::Delta {
+                    answer_id: id,
+                    text: pending,
+                }))
+                .await;
             }
-            send_final(chunk(AnswerChunk::Done { answer_id: id, usage, tier })).await;
-            let _ = tx.send(Msg::AnswerFinished { id, result: Ok(full) });
+            send_final(chunk(AnswerChunk::Done {
+                answer_id: id,
+                usage,
+                tier,
+            }))
+            .await;
+            let _ = tx.send(Msg::AnswerFinished {
+                id,
+                result: Ok(full),
+            });
         }
         Err(e) => {
             if e == ProctalError::Cancelled {
                 // The user pressed Stop: close the answer quietly (no failure banner).
-                send_final(chunk(AnswerChunk::Done { answer_id: id, usage: None, tier: None })).await;
+                send_final(chunk(AnswerChunk::Done {
+                    answer_id: id,
+                    usage: None,
+                    tier: None,
+                }))
+                .await;
             } else {
                 if !pending.is_empty() {
-                    send_final(chunk(AnswerChunk::Delta { answer_id: id, text: pending })).await;
+                    send_final(chunk(AnswerChunk::Delta {
+                        answer_id: id,
+                        text: pending,
+                    }))
+                    .await;
                 }
-                send_final(chunk(AnswerChunk::Failed { answer_id: id, message: e.to_string() })).await;
+                send_final(chunk(AnswerChunk::Failed {
+                    answer_id: id,
+                    message: e.to_string(),
+                }))
+                .await;
                 send_final(EngineEvent::Error(e.clone())).await;
             }
             let _ = tx.send(Msg::AnswerFinished { id, result: Err(e) });

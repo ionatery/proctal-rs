@@ -12,8 +12,12 @@
   padding: var(--s3);
   gap: var(--s2);
   container: ov / inline-size;
+  /* Content opacity from prefs (0.35..1); the native glass behind the window is not touched. */
+  opacity: var(--overlay-opacity, 1);
   transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
+/* Adjust mode: the global arrow-key shortcuts are live; AdjustHint lists them. */
+.overlay.adjusting { outline: 2px dashed var(--ember); outline-offset: -5px; }
 /* Specificity beats .glass regardless of stylesheet order. */
 .overlay.glass { background: var(--sheen), var(--panel-bg); }
 
@@ -100,10 +104,16 @@
 @container ov (max-width: 400px) {
   .toolbar .pill.primary .label { display: none; }
   .toolbar .pill.primary { padding: 0; width: 30px; justify-content: center; }
+  /* Listen stays recognisable when narrow: level dot plus the waveform icon. */
   .toolbar .pill.listen .label { display: none; }
-  .toolbar .pill.listen { padding: 0; width: 30px; justify-content: center; }
+  .toolbar .pill.listen { padding: 0 9px; gap: 5px; }
+  .toolbar .pill.listen .lis-icon { display: inline-flex; }
   .rail-toggle .status { display: none; }
 }
+/* The Listen label has a fixed width so Listen -> Connecting -> Listening never shifts the other pills. */
+.toolbar .pill.listen .label { min-width: 5em; text-align: start; }
+.lis-icon { display: none; }
+.toolbar .pill.listen.on .lis-icon { color: var(--listening); }
 
 /* Level dot: --listening is reserved for this element. The ring pulses only while live. */
 .dot {
@@ -197,7 +207,7 @@
 .empty { color: var(--text-2); margin: 0; }
 
 /* Empty answer: centred hint, via :has() on the surface. */
-.answer:has(> .empty.big) { display: grid; place-items: center; }
+.answer:has(> .empty.big:not(.thinking)) { display: grid; place-items: center; }
 .empty.big { display: grid; justify-items: center; gap: var(--s2); text-align: center; text-wrap: balance; max-width: 30ch; padding: var(--s5) 0; }
 .empty.big p { margin: 0; font-size: 15px; line-height: 1.4; }
 .empty.big { animation: reveal var(--dur-3) var(--ease) both; }
@@ -214,7 +224,7 @@
   background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--ember) 30%, transparent), color-mix(in srgb, var(--ember) 8%, transparent) 70%);
   box-shadow: inset 0 1px 0 var(--glass-highlight), 0 0 0 var(--hair) color-mix(in srgb, var(--ember) 30%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--ember) 55%, transparent);
 }
-.empty.thinking { width: min(100%, 32ch); justify-items: stretch; }
+.empty.thinking { width: min(100%, 32ch); justify-items: stretch; margin: 0; padding: var(--s2) 0; text-align: start; }
 .skeleton {
   height: 12px; border-radius: 6px;
   background: linear-gradient(90deg, var(--code-bg) 30%, color-mix(in srgb, var(--text) 12%, transparent) 50%, var(--code-bg) 70%) 0 0 / 300% 100%;
@@ -229,6 +239,7 @@
 /* Practice: question + "your turn" ring */
 .practice { flex: none; display: flex; align-items: center; gap: var(--s4); padding: var(--s2) var(--s1); }
 .practice-text { flex: 1; min-width: 0; }
+.kicker .badge { margin-inline-start: var(--s2); padding: 1px 8px; border-radius: var(--r-pill); background: var(--ember-fill); color: var(--ember-ink); font-size: var(--fs-xs); font-weight: 600; }
 .practice-text p { margin: 2px 0 0; font-size: 16px; line-height: 1.35; text-wrap: balance; }
 
 /* Answer surface: calm; edges fade into the glass instead of hard-clipping. */
@@ -256,3 +267,8 @@
 /* Image drop target */
 .overlay.dropping { outline: 2px dashed var(--ember); outline-offset: -6px; }
 .drop-hint { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; font-size: 15px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: inherit; }
+
+/* More tray: opacity slider */
+.tray .opacity { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: var(--s2); padding: 4px var(--s3); }
+.tray .opacity input { min-width: 0; padding: 0; accent-color: var(--ember-fill); }
+.tray .opacity .tnum { text-align: end; color: var(--text-2); }

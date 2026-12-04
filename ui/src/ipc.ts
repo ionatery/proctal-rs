@@ -49,6 +49,11 @@ const COMMANDS = {
   clearHistory: 'clear_history', // ()
   permissionStatus: 'permission_status', // { permission: Permission } -> PermissionStatus (no prompt)
   requestPermission: 'request_permission', // { permission: Permission } -> PermissionStatus (may show the OS prompt / open settings)
+  setOverlayOpacity: 'set_overlay_opacity', // { value: 0.35..1, save: boolean }: live preview (save false) or final value; Rust saves it and pushes it to both windows
+  pickDocuments: 'pick_documents', // () -> ContextDocument[]: system file picker (dialog plugin); Rust reads and imports the files; [] = cancelled
+  showContextMenu: 'show_context_menu', // { hasSelection: boolean }: native Copy / Select all menu
+  getImageBytes: 'get_image_bytes', // { id: string } -> raw bytes (the stored original behind a thumbnail)
+  reorderImages: 'reorder_images', // { ids: string[] }: re-attach the images in this order
 } as const;
 
 export type Unsubscribe = () => void;
@@ -156,6 +161,35 @@ export async function addImage(bytes: Uint8Array): Promise<void> {
   await invoke(COMMANDS.addImage, bytes);
 }
 
+/** The overlay accepts this many attached images (the UI enforces it so the limit is visible). */
+export const MAX_IMAGES = 6;
+
+/** Full-size bytes behind a thumbnail, or null when Rust no longer has them (the UI then uses the thumbnail). */
+export async function getImageBytes(id: string): Promise<Uint8Array | null> {
+  if (!inTauri()) return (await mock()).getImageBytes(id);
+  try {
+    return new Uint8Array(await invoke<ArrayBuffer>(COMMANDS.getImageBytes, { id }));
+  } catch {
+    return null;
+  }
+}
+
+export async function reorderImages(ids: string[]): Promise<void> {
+  if (!inTauri()) return (await mock()).reorderImages(ids);
+  await invoke(COMMANDS.reorderImages, { ids });
+}
+
+/** Live preview (`save: false`) or final value (`save: true`) of the overlay opacity. */
+export async function setOverlayOpacity(value: number, save: boolean): Promise<void> {
+  if (!inTauri()) return (await mock()).setOverlayOpacity(value, save);
+  await invoke(COMMANDS.setOverlayOpacity, { value, save });
+}
+
+export async function showContextMenu(hasSelection: boolean): Promise<void> {
+  if (!inTauri()) return;
+  await invoke(COMMANDS.showContextMenu, { hasSelection });
+}
+
 export async function setEditorFocus(focused: boolean): Promise<void> {
   if (!inTauri()) return;
   await invoke(COMMANDS.setEditorFocus, { focused });
@@ -192,6 +226,12 @@ export async function importDocument(name: string, bytes: Uint8Array): Promise<C
   if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new Error('That file is larger than 10 MB. Choose a smaller file or paste the text instead.');
   if (!inTauri()) return (await mock()).importDocument(name, bytes);
   return invoke<ContextDocument>(COMMANDS.importDocument, bytes, { headers: { 'x-doc-name': encodeURIComponent(name) } });
+}
+
+/** Opens the system file picker; Rust reads and imports the chosen files. Resolves to [] when cancelled. */
+export async function pickDocuments(): Promise<ContextDocument[]> {
+  if (!inTauri()) return (await mock()).pickDocuments();
+  return invoke<ContextDocument[]>(COMMANDS.pickDocuments);
 }
 
 export async function saveDocument(doc: ContextDocument): Promise<ContextDocument> {
@@ -237,6 +277,12 @@ export async function requestPermission(permission: Permission): Promise<Permiss
 
 /** Category -> weight (0..10). Rust normalises. */
 export type PracticeMix = Record<string, number>;
+
+/** Ask a follow-up about the current answer (typed, or a suggestion chip). */
+export async function followUp(text: string): Promise<void> {
+  const t = text.trim();
+  if (t) await perform({ kind: 'FollowUp', text: t });
+}
 
 export async function startPractice(count: number, mix: PracticeMix): Promise<void> {
   await perform({ kind: 'StartPractice', count, mix });
