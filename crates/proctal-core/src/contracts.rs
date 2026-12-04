@@ -339,6 +339,17 @@ pub enum Permission {
     ScreenRecording,
 }
 
+impl Permission {
+    /// User-facing name, sentence case.
+    pub fn label(self) -> &'static str {
+        match self {
+            Permission::Microphone => "Microphone",
+            Permission::SystemAudio => "System audio",
+            Permission::ScreenRecording => "Screen recording",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub enum PermissionStatus {
@@ -356,7 +367,7 @@ pub enum PermissionStatus {
 pub enum ProctalError {
     #[error("Proctal isn't connected yet. Add your endpoint and key in Connection.")]
     NotConfigured,
-    #[error("{0:?} access is off. Turn it on in System Settings, then try again.")]
+    #[error("{} access is off. Allow it for Proctal in your system's privacy settings, then try again.", .0.label())]
     PermissionDenied(Permission),
     #[error("System audio is silent. Allow audio capture for Proctal in System Settings › Privacy & Security, then restart listening.")]
     SilentSystemAudio,
@@ -511,6 +522,7 @@ pub struct PracticeQuestion {
     pub text: String,
     /// e.g. "Behavioural", "System design", "Coding".
     pub category: String,
+    /// `index` is 1-based (1..=total); the UI displays it as-is.
     /// `Some(i)`: a follow-up to question `i`, generated from the candidate's answer.
     #[serde(default)]
     pub follow_up_of: Option<u8>,
