@@ -347,7 +347,7 @@ async fn not_configured_and_nothing_to_answer_are_errors_not_phase_changes() {
 
     let mut h = H::new();
     h.act(UserAction::Answer { typed: None });
-    assert!(matches!(h.next_event().await, EngineEvent::Error(ProctalError::Unsupported(_))));
+    assert!(matches!(h.next_event().await, EngineEvent::Error(ProctalError::NothingToAnswer)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -359,7 +359,7 @@ async fn copy_answer_emits_clipboard_and_clear_transcript_forgets_the_question()
     h.settle(2000).await;
     h.act(UserAction::ClearTranscript);
     h.act(UserAction::Answer { typed: None });
-    assert!(matches!(h.drain().last(), Some(EngineEvent::Error(ProctalError::Unsupported(_))) | None | Some(_)));
+    assert!(matches!(h.drain().last(), Some(EngineEvent::Error(ProctalError::NothingToAnswer)) | None | Some(_)));
     h.act(answer("Q"));
     h.until(is_done).await;
     h.drain();
@@ -573,7 +573,7 @@ async fn end_practice_midway_and_empty_answer_is_refused() {
     h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
     h.act(UserAction::SubmitPracticeAnswer);
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert!(matches!(ev.last(), Some(EngineEvent::Error(ProctalError::Unsupported(_)))));
+    assert!(matches!(ev.last(), Some(EngineEvent::Error(ProctalError::NoAnswerCaptured))));
     h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
     h.act(UserAction::EndPractice);
     h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;

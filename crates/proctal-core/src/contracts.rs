@@ -170,7 +170,7 @@ impl Default for HotkeyMap {
     fn default() -> Self {
         Self {
             show_hide: Some("CmdOrCtrl+Shift+Space".into()),
-            listen: Some("CmdOrCtrl+Shift+L".into()),
+            listen: Some("CmdOrCtrl+Shift+F8".into()),
             answer: Some("CmdOrCtrl+Shift+Enter".into()),
             capture: Some("CmdOrCtrl+Shift+S".into()),
             practice: None,

@@ -305,9 +305,7 @@ impl Actor {
                         self.last_question = Some(q.clone());
                         self.start_answer(q, false);
                     }
-                    None => self.emit_error(ProctalError::Unsupported(
-                        "Nothing to answer yet. Wait for a question or type one".into(),
-                    )),
+                    None => self.emit_error(ProctalError::NothingToAnswer),
                 }
             }
             UserAction::AnswerImages => {
@@ -784,9 +782,7 @@ impl Actor {
         };
         self.listen = None;
         if answer.is_empty() {
-            self.emit_error(ProctalError::Unsupported(
-                "No answer was captured. Check your microphone and try again".into(),
-            ));
+            self.emit_error(ProctalError::NoAnswerCaptured);
             return self.enter_answering(true);
         }
         let setup = practice::scoring_request(&prefs, &self.docs(), &question, &answer)

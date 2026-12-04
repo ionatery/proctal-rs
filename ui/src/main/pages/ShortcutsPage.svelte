@@ -64,7 +64,16 @@
       onsaved(next);
       saveMsg = { ok: true, text: 'Saved.' };
     } catch (e) {
-      saveMsg = { ok: false, text: e instanceof Error ? e.message : String(e) };
+      const text = e instanceof Error ? e.message : String(e);
+      // Rust names the rejected accelerator in its message: show it on that row and revert the field.
+      const bad = rows.filter((r) => draft[r.id] && draft[r.id] !== prefs.hotkeys[r.id] && text.includes(draft[r.id]!));
+      const [first] = bad;
+      if (first) {
+        for (const r of bad) draft[r.id] = prefs.hotkeys[r.id];
+        message = { id: first.id, text };
+      } else {
+        saveMsg = { ok: false, text };
+      }
     } finally {
       saving = false;
     }
