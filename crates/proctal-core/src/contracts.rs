@@ -517,12 +517,12 @@ pub trait ProviderFactory: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PracticeQuestion {
+    /// 1-based (1..=total); the UI displays it as-is.
     pub index: u8,
     pub total: u8,
     pub text: String,
     /// e.g. "Behavioural", "System design", "Coding".
     pub category: String,
-    /// `index` is 1-based (1..=total); the UI displays it as-is.
     /// `Some(i)`: a follow-up to question `i`, generated from the candidate's answer.
     #[serde(default)]
     pub follow_up_of: Option<u8>,
