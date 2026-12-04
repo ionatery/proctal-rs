@@ -25,6 +25,8 @@ export class OverlayStore {
   practiceTotal = $state(0);
   feedback = $state<PracticeFeedback | null>(null);
   clipboard = $state<string | null>(null);
+  /** The practice step, or null outside a practice session. */
+  practiceStep = $derived(this.phase.kind === 'Practice' ? this.phase.step : null);
 
   applyPhase = (p: SessionPhase) => {
     this.phase = p;
@@ -84,6 +86,7 @@ export class OverlayStore {
       this.feedback = null;
       this.practiceTimer = null;
       this.practiceTotal = 0;
+      this.captions = [];
     } else if (p.kind === 'Timer') {
       this.practiceTimer = p.remaining_s;
       this.practiceTotal = Math.max(this.practiceTotal, p.remaining_s);

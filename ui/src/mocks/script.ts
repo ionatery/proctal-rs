@@ -52,3 +52,24 @@ export const MOCK_CAPTIONS = [
   { speaker: 'Interviewer', text: MOCK_QUESTION },
   { speaker: 'Candidate', text: 'Sure, I would start by clarifying the constraints.' },
 ] as const;
+
+export const MOCK_PRACTICE_QUESTIONS = [
+  { category: 'Behavioural', text: 'Tell me about a time you disagreed with a teammate. How did you resolve it?' },
+  { category: 'System design', text: 'Design a URL shortener that handles ten thousand writes per second.' },
+  { category: 'Coding', text: MOCK_QUESTION },
+] as const;
+
+export const MOCK_PRACTICE_ANSWER =
+  'I would start by clarifying the constraints, then store each number in a hash map as I walk the list, so every lookup for the partner is constant time.';
+
+export const MOCK_FEEDBACK = {
+  scores: [
+    { criterion: 'Structure', score: 4, note: 'Clear opening and a logical order.' },
+    { criterion: 'Specificity', score: 3, note: 'Needs a concrete example from your work.' },
+    { criterion: 'Technical depth', score: 4, note: 'Correct complexity analysis.' },
+    { criterion: 'Communication', score: 5, note: 'Calm and easy to follow.' },
+  ],
+  worked: ['You asked about constraints before answering.', 'You named the time and space trade-off.'],
+  improve: ['Give one concrete number from a past project.', 'Close with the result, not only the method.'],
+  model_answer: MOCK_ANSWER,
+};

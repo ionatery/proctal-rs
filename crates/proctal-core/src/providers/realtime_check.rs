@@ -6,9 +6,11 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
+use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, Request};
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use crate::providers::TranscriptionConnection;
 use crate::{ProctalError, ProviderKind, Result};
@@ -53,31 +55,55 @@ fn is_first_event(text: &str) -> Result<bool> {
     }
 }
 
-/// Returns milliseconds from connect start to the first `session.created` event.
-pub async fn check_realtime(conn: &TranscriptionConnection) -> Result<u64> {
-    install_crypto_provider();
-    let url = realtime_url(conn)?;
-    let mut req = url.into_client_request().map_err(|e| ProctalError::Network(e.to_string()))?;
-    let key = conn.key.expose();
-    let (name, value) = match conn.provider {
-        ProviderKind::Azure => ("api-key", key.clone()),
+/// Header name and value carrying the API key for `provider`.
+pub(crate) fn auth_header(provider: ProviderKind, key: &str) -> (&'static str, String) {
+    match provider {
+        ProviderKind::Azure => ("api-key", key.to_owned()),
         ProviderKind::OpenAi => ("authorization", format!("Bearer {key}")),
-    };
+    }
+}
+
+/// Builds the WebSocket upgrade request with the (sensitive-marked) auth header.
+pub(crate) fn auth_request(url: &str, provider: ProviderKind, key: &str) -> Result<Request<()>> {
+    let mut req = url.into_client_request().map_err(|e| ProctalError::Network(e.to_string()))?;
+    let (name, value) = auth_header(provider, key);
     let mut hv = HeaderValue::from_str(&value)
         .map_err(|_| ProctalError::Network("the API key contains invalid characters".into()))?;
     hv.set_sensitive(true);
     req.headers_mut().insert(name, hv);
+    Ok(req)
+}
 
+pub(crate) type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// IPv4-first TCP connect, then TLS (wss) and the HTTP upgrade. Plain `ws://` is only
+/// accepted in tests.
+pub(crate) async fn open_socket(req: Request<()>, per_try: Duration) -> Result<WsStream> {
+    #[cfg(not(test))]
+    if req.uri().scheme_str() != Some("wss") {
+        return Err(ProctalError::InvalidEndpoint("realtime needs a wss address".into()));
+    }
+    install_crypto_provider();
+    let host = req
+        .uri()
+        .host()
+        .ok_or_else(|| ProctalError::InvalidEndpoint("missing host".into()))?
+        .to_owned();
+    let port = req.uri().port_u16().unwrap_or(443);
+    let tcp = crate::net::connect_tcp(&host, port, per_try).await?;
+    let (ws, _resp) = tokio_tungstenite::client_async_tls_with_config(req, tcp, None, None)
+        .await
+        .map_err(map_ws_err)?;
+    Ok(ws)
+}
+
+/// Returns milliseconds from connect start to the first `session.created` event.
+pub async fn check_realtime(conn: &TranscriptionConnection) -> Result<u64> {
+    let url = realtime_url(conn)?;
+    let req = auth_request(&url, conn.provider, conn.key.expose())?;
     let started = Instant::now();
     let run = async {
-        let host = conn
-            .endpoint
-            .host_str()
-            .ok_or_else(|| ProctalError::InvalidEndpoint("missing host".into()))?;
-        let tcp = crate::net::connect_tcp(host, 443, Duration::from_secs(5)).await?;
-        let (mut ws, _resp) = tokio_tungstenite::client_async_tls_with_config(req, tcp, None, None)
-            .await
-            .map_err(map_ws_err)?;
+        let mut ws = open_socket(req, Duration::from_secs(5)).await?;
         loop {
             match ws.next().await {
                 Some(Ok(Message::Text(t))) => {
@@ -103,7 +129,7 @@ pub async fn check_realtime(conn: &TranscriptionConnection) -> Result<u64> {
     }
 }
 
-fn map_ws_err(e: WsError) -> ProctalError {
+pub(crate) fn map_ws_err(e: WsError) -> ProctalError {
     match e {
         WsError::Http(resp) => {
             let status = resp.status().as_u16();

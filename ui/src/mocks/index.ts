@@ -8,7 +8,10 @@ import type { EngineEvent } from '../bindings/EngineEvent';
 import type { Levels } from '../bindings/Levels';
 import type { SessionPhase } from '../bindings/SessionPhase';
 import type { UserAction } from '../bindings/UserAction';
-import { chunk, MOCK_ANSWER, MOCK_CAPTIONS, MOCK_QUESTION } from './script';
+import { addHistory as pushHistory } from './data';
+import { chunk, MOCK_ANSWER, MOCK_CAPTIONS, MOCK_FEEDBACK, MOCK_PRACTICE_ANSWER, MOCK_PRACTICE_QUESTIONS, MOCK_QUESTION } from './script';
+
+export * from './data';
 
 type Unsubscribe = () => void;
 
@@ -96,6 +99,7 @@ function streamAnswer(question: string) {
       return;
     }
     cancelAnswer();
+    addHistory({ kind: 'Answer', question, answer: MOCK_ANSWER, feedback: null });
     emit({ kind: 'Answer', data: { kind: 'Done', answer_id: id, usage: { input_tokens: 412, output_tokens: 188 }, tier: 'fast' } });
     setPhase(levelTimer ? { kind: 'Listening' } : { kind: 'Idle' });
   }, CHUNK_INTERVAL_MS);
@@ -104,6 +108,75 @@ function streamAnswer(question: string) {
 function cancelAnswer() {
   if (answerTimer) clearInterval(answerTimer);
   answerTimer = null;
+}
+
+// ---- Practice ----
+type Practice = { total: number; index: number; remaining: number; timers: ReturnType<typeof setTimeout>[]; answer: string };
+let practice: Practice | null = null;
+const PRACTICE_SECONDS = 90;
+
+function clearPracticeTimers() {
+  practice?.timers.forEach((t) => (clearTimeout(t), clearInterval(t)));
+  if (practice) practice.timers = [];
+}
+
+function askQuestion() {
+  const p = practice!;
+  clearPracticeTimers();
+  p.answer = '';
+  const q = MOCK_PRACTICE_QUESTIONS[p.index % MOCK_PRACTICE_QUESTIONS.length]!;
+  setPhase({ kind: 'Practice', step: 'Asking' });
+  emit({ kind: 'Practice', data: { kind: 'Question', index: p.index, total: p.total, text: q.text, category: q.category } });
+  const idx = p.index;
+  p.timers.push(
+    setTimeout(() => {
+      if (practice !== p || p.index !== idx) return;
+      setPhase({ kind: 'Practice', step: 'Answering' });
+      p.remaining = PRACTICE_SECONDS;
+      emit({ kind: 'Practice', data: { kind: 'Timer', remaining_s: p.remaining } });
+      p.timers.push(
+        setInterval(() => {
+          p.remaining = Math.max(0, p.remaining - 1);
+          emit({ kind: 'Practice', data: { kind: 'Timer', remaining_s: p.remaining } });
+          if (p.remaining === 0) submitPractice();
+        }, 1000),
+      );
+      // Live captions of the candidate's answer: a partial that grows, then the final.
+      const words = MOCK_PRACTICE_ANSWER.split(' ');
+      for (let w = 1; w <= words.length; w++) {
+        p.timers.push(
+          setTimeout(() => {
+            p.answer = words.slice(0, w).join(' ');
+            emit({ kind: 'Caption', data: { id: 100 + idx, speaker: 'Candidate', text: p.answer, is_final: w === words.length, started_at_ms: Date.now() } });
+          }, 500 + w * 350),
+        );
+      }
+    }, 700),
+  );
+}
+
+function submitPractice() {
+  const p = practice;
+  if (!p || current.kind !== 'Practice' || current.step !== 'Answering') return;
+  clearPracticeTimers();
+  setPhase({ kind: 'Practice', step: 'Scoring' });
+  const idx = p.index;
+  p.timers.push(
+    setTimeout(() => {
+      if (practice !== p) return;
+      const feedback = { ...MOCK_FEEDBACK, question_index: idx };
+      emit({ kind: 'Practice', data: { kind: 'Feedback', ...feedback } });
+      setPhase({ kind: 'Practice', step: 'Feedback' });
+      addHistory({ kind: 'Practice', question: MOCK_PRACTICE_QUESTIONS[idx % MOCK_PRACTICE_QUESTIONS.length]!.text, answer: p.answer || MOCK_PRACTICE_ANSWER, feedback });
+    }, 1000),
+  );
+}
+
+function endPractice() {
+  clearPracticeTimers();
+  practice = null;
+  emit({ kind: 'Practice', data: { kind: 'Finished' } });
+  setPhase(levelTimer ? { kind: 'Listening' } : { kind: 'Idle' });
 }
 
 export async function perform(action: UserAction): Promise<void> {
@@ -134,12 +207,21 @@ export async function perform(action: UserAction): Promise<void> {
       emit({ kind: 'Images', data: [] });
       break;
     case 'StartPractice':
-      setPhase({ kind: 'Practice', step: 'Asking' });
-      emit({ kind: 'Practice', data: { kind: 'Question', index: 0, total: action.count ?? 3, text: MOCK_QUESTION, category: 'Coding' } });
+      practice = { total: Math.min(10, Math.max(1, action.count ?? 3)), index: 0, remaining: 0, timers: [], answer: '' };
+      askQuestion();
+      break;
+    case 'SubmitPracticeAnswer':
+      submitPractice();
+      break;
+    case 'NextQuestion':
+      if (practice && current.kind === 'Practice' && current.step === 'Feedback') {
+        practice.index++;
+        if (practice.index < practice.total) askQuestion();
+        else endPractice();
+      }
       break;
     case 'EndPractice':
-      emit({ kind: 'Practice', data: { kind: 'Finished' } });
-      setPhase({ kind: 'Idle' });
+      endPractice();
       break;
     default:
       break;
@@ -206,4 +288,8 @@ export async function testConnection(p: AppPreferences, target: 'answer' | 'tran
 export async function captureScreen(): Promise<void> {
   const svg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'><rect width='160' height='100' fill='%23666'/></svg>";
   emit({ kind: 'Images', data: [{ id: crypto.randomUUID(), data_url: svg, width: 160, height: 100 }] });
+}
+
+function addHistory(e: Parameters<typeof pushHistory>[0]) {
+  if (prefs.save_history) pushHistory(e);
 }

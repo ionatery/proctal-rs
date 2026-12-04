@@ -3,7 +3,11 @@
   import Icon from '../design/Icon.svelte';
   import { transition } from '../design/vt';
   import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, setEditorFocus, showMainWindow, subscribe } from '../ipc';
+  import { toMeter } from '../design/meter';
   import Markdown from '../markdown/Markdown.svelte';
+  import FeedbackView from '../practice/FeedbackView.svelte';
+  import PracticeControls from '../practice/PracticeControls.svelte';
+  import Ring from '../practice/Ring.svelte';
   import { OverlayStore } from './store.svelte';
   import './overlay.css';
 
@@ -23,14 +27,10 @@
   const kind = $derived(store.phase.kind);
   const listening = $derived(kind === 'Listening');
   const busy = $derived(kind === 'Answering');
-  // Levels arrive as linear RMS (speech ≈ 0.01–0.2). Map −60…0 dBFS onto 0…1 so the dot
-  // responds to ordinary speech instead of only to near-clipping audio.
-  const toMeter = (rms: number) => (rms > 0 ? Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 60)) : 0);
   const level = $derived(toMeter(Math.max(store.levels.interviewer, store.levels.candidate)));
   const phaseLabel = $derived(
     kind === 'Practice' ? `Practice: ${(store.phase as { step: string }).step.toLowerCase()}` : kind === 'Idle' ? 'Not listening' : kind,
   );
-  const ringP = $derived(store.practiceTotal > 0 && store.practiceTimer !== null ? store.practiceTimer / store.practiceTotal : 1);
 
   onMount(() => {
     const offs = [subscribe(store.apply), phase(store.applyPhase), levels(store.applyLevels)];
@@ -100,7 +100,6 @@
   }
 
   const speakerLabel = (s: string) => (s === 'Interviewer' ? 'Interviewer' : 'You');
-  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 </script>
 
 <main class="overlay glass" data-phase={kind} style:--answer-px="{answerPx}px">
@@ -121,7 +120,7 @@
     {/if}
     <button class="pill" onclick={() => captureScreen()} title="Capture the screen"><Icon name="capture" /><span class="label">Capture</span></button>
     <button class="pill" aria-expanded={askOpen} onclick={openAsk} title="Type a question"><Icon name="ask" /><span class="label">Ask</span></button>
-    <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
+    <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null, mix: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
     <span class="grow" data-tauri-drag-region></span>
     <button class="pill icon-only" popovertarget="more-tray" aria-haspopup="menu" aria-label="More" title="More"><Icon name="more" size={18} /></button>
     <button class="pill icon-only" onclick={() => hideOverlay()} aria-label="Hide overlay" title="Hide overlay"><Icon name="hide" size={16} /></button>
@@ -200,12 +199,10 @@
         <p class="selectable">{store.practiceQuestion.text}</p>
       </div>
       {#if store.practiceTimer !== null}
-        <div class="ring" style:--p={ringP} role="timer" aria-label="Time left in your turn">
-          <span class="ring-t">{mmss(store.practiceTimer)}</span>
-          <span class="ring-l">your turn</span>
-        </div>
+        <Ring remaining={store.practiceTimer} total={store.practiceTotal} />
       {/if}
     </div>
+    <PracticeControls step={store.practiceStep} last={store.practiceQuestion.index + 1 >= store.practiceQuestion.total} pill />
   {/if}
 
   <div class="answer scroll" bind:this={scroller} onscroll={onScroll}>
@@ -226,27 +223,7 @@
       </div>
     {/if}
     {#if store.feedback}
-      <div class="feedback">
-        <ul class="scores">
-          {#each store.feedback.scores as s, i (s.criterion)}
-            <li style:--i={i} style:--v={s.score / 5} title={s.note}>
-              <span class="crit">{s.criterion}</span>
-              <span class="bar" role="img" aria-label="{s.score} out of 5"><i></i></span>
-              <span class="num">{s.score}<small>/5</small></span>
-            </li>
-          {/each}
-        </ul>
-        {#if store.feedback.worked.length}
-          <h3 class="worked">What worked</h3>
-          <ul class="points">{#each store.feedback.worked as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
-        {/if}
-        {#if store.feedback.improve.length}
-          <h3 class="improve">Improve</h3>
-          <ul class="points improve">{#each store.feedback.improve as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
-        {/if}
-        <h3>Model answer</h3>
-        <Markdown text={store.feedback.model_answer} />
-      </div>
+      <FeedbackView feedback={store.feedback} />
     {/if}
   </div>
   {#if !following && store.answer}

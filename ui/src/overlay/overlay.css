@@ -172,29 +172,6 @@
 .practice-text { flex: 1; min-width: 0; }
 .practice-text p { margin: 2px 0 0; font-size: 16px; line-height: 1.35; text-wrap: balance; }
 .chip { color: var(--ember); font-weight: 600; font-size: 12px; letter-spacing: 0.01em; }
-.ring {
-  --p: 1;
-  position: relative;
-  flex: none;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  font-variant-numeric: tabular-nums;
-}
-.ring::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: conic-gradient(var(--ember) calc(var(--p) * 360deg), var(--hairline) 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
-}
-.ring-t { position: relative; font-size: 16px; font-weight: 650; line-height: 1.1; }
-.ring-l { position: relative; font-size: 10px; color: var(--text-2); text-transform: lowercase; }
 
 /* Answer surface: calm; edges fade into the glass instead of hard-clipping. */
 .answer {
@@ -209,22 +186,6 @@
 }
 .question { margin: 0 0 var(--s3); color: var(--text-2); font-size: 13px; text-wrap: balance; }
 
-/* Feedback: rubric bars + lists. critique colour only on Improve. */
-.feedback h3 { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); margin: var(--s4) 0 var(--s2); }
-.feedback h3.improve { color: var(--critique); }
-.scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-variant-numeric: tabular-nums; }
-.scores li { display: grid; grid-template-columns: minmax(0, 9em) 1fr 2.6em; align-items: center; gap: var(--s3); font-size: 14px; }
-.scores .crit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bar { height: 6px; border-radius: 3px; background: var(--hairline); overflow: hidden; }
-.bar i { display: block; height: 100%; width: calc(var(--v) * 100%); border-radius: 3px; background: var(--ember); transition: width calc(var(--dur-reveal) * 2) var(--ease-spring) calc(var(--i) * 60ms); }
-@starting-style { .bar i { width: 0; } }
-.num { text-align: end; font-weight: 600; }
-.num small { color: var(--text-2); font-weight: 400; }
-.points { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 15px; line-height: 1.4; text-wrap: pretty; }
-.points li { position: relative; padding-inline-start: 1.1em; animation: reveal var(--dur-reveal) var(--ease) calc(var(--i) * 50ms) both; }
-.points li::before { content: ''; position: absolute; inset-inline-start: 0; top: 0.55em; width: 6px; height: 6px; border-radius: 50%; background: var(--ember); }
-.points.improve li::before { background: var(--critique); }
-@keyframes reveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 .jump { position: absolute; bottom: var(--s4); right: var(--s4); box-shadow: var(--shadow-2); animation: reveal var(--dur-morph) var(--ease-spring) both; }
 

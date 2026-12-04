@@ -22,7 +22,12 @@ url = "2.5.9"
 tokio-tungstenite = { version = "0.30", features = ["connect", "rustls-tls-native-roots"] }
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 hickory-resolver = { version = "0.26.4", features = ["system-config", "tokio"] }
+pdf-extract = "0.10"
+zip = { version = "6", default-features = false, features = ["deflate"] }
+quick-xml = "0.42"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [dev-dependencies]
 # Multi-thread runtime for the example and a local TCP mock server in provider tests.
-tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "signal"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "io-util", "signal", "test-util"] }
+tempfile = "3"

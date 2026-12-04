@@ -359,6 +359,7 @@ Return ≤300 words: files written, improvements made (why), contract deviations
 | 2026-12-04 | Transcription can use its own connection: `transcribe_shared` (default true), `transcribe_provider`, `transcribe_endpoint`, key account `transcribe-api-key` | user → O | accepted |
 | 2026-12-04 | Verification and wiring go to Sonnet/Haiku agents; Opus only edits contracts and reviews reports | user | accepted |
 | 2026-12-04 | One shared IPv4-first resolver (hickory-resolver, `Ipv4thenIpv6`, fallback `lookup_host` sorted) for reqwest and the realtime WS: AAAA lookups stalled ~8 s on the dev PC; tests went ~9.8 s → ~1.3–2.4 s | A1 → O | accepted |
+| 2026-12-04 | M1 merged: realtime GA transcription (local gate, server VAD off, 25 min rotation), engine + practice + stores + import, all UI pages on mocks. Contract adds: `StartPractice.mix`, `NothingToAnswer`, `NoAnswerCaptured`, `EngineEvent::Reconnecting`. `Partial.text` = full text so far | A1a/A1b/A4 → O | accepted |
 
 ## 13. Sources
 

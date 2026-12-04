@@ -1,7 +1,9 @@
 //! Provider implementations behind the `AnswerProvider` / `TranscriptionProvider` traits.
 
+pub mod realtime;
 pub mod realtime_check;
 pub mod responses;
+pub mod vad;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +17,7 @@ use crate::{
 use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
 
+pub use realtime::RealtimeTranscription;
 pub use responses::ResponsesProvider;
 
 /// Keychain account holding the API key.
@@ -95,8 +98,9 @@ impl ProviderFactory for DefaultProviderFactory {
         Ok(Arc::new(ResponsesProvider::new(self.client.clone(), prefs.provider, &endpoint, key)))
     }
 
-    fn transcription(&self, _prefs: &AppPreferences) -> Result<Arc<dyn TranscriptionProvider>> {
-        Err(ProctalError::Unsupported("transcription (M1)".into()))
+    fn transcription(&self, prefs: &AppPreferences) -> Result<Arc<dyn TranscriptionProvider>> {
+        let conn = transcription_connection(self.secrets.as_ref(), prefs)?;
+        Ok(Arc::new(RealtimeTranscription::new(&conn, &prefs.language)?))
     }
 }
 
@@ -248,8 +252,16 @@ mod tests {
     }
 
     #[test]
-    fn transcription_is_unsupported_for_now() {
+    fn transcription_factory_requires_configuration() {
         let f = DefaultProviderFactory::new(Arc::new(MemSecrets::default())).unwrap();
-        assert!(matches!(f.transcription(&prefs("")), Err(ProctalError::Unsupported(_))));
+        assert!(matches!(f.transcription(&prefs("")), Err(ProctalError::NotConfigured)));
+    }
+
+    #[test]
+    fn transcription_factory_builds_with_key() {
+        let s = Arc::new(MapSecrets::default());
+        s.set("api-key", Some("k")).unwrap();
+        let f = DefaultProviderFactory::new(s).unwrap();
+        assert!(f.transcription(&tprefs(true)).is_ok());
     }
 }

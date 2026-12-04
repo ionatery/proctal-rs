@@ -288,8 +288,13 @@ pub enum UserAction {
     RemoveImage { id: Uuid },
     ClearImages,
     ClearTranscript,
-    /// `count` questions (default 5), grounded in résumé + JD.
-    StartPractice { count: Option<u8> },
+    /// `count` questions (default 5), grounded in résumé + JD. `mix`: category weights 0..=10
+    /// keyed "Behavioural" | "System design" | "Coding"; `None` = balanced.
+    StartPractice {
+        count: Option<u8>,
+        #[serde(default)]
+        mix: Option<std::collections::BTreeMap<String, u8>>,
+    },
     SubmitPracticeAnswer,
     NextQuestion,
     EndPractice,
@@ -339,6 +344,10 @@ pub enum ProctalError {
     Import(String),
     #[error("Couldn't capture the screen: {0}. Paste or drop an image instead.")]
     Capture(String),
+    #[error("There's nothing to answer yet. Type a question, or listen until the interviewer asks one.")]
+    NothingToAnswer,
+    #[error("No answer was captured. Check that the microphone is on, then answer again.")]
+    NoAnswerCaptured,
     #[error("Not supported on this platform: {0}")]
     Unsupported(String),
     #[error("Cancelled.")]
@@ -575,6 +584,8 @@ pub enum EngineEvent {
     Answer(AnswerChunk),
     Practice(PracticeEvent),
     Images(Vec<AttachmentThumb>),
+    /// Transcription for `speaker` is reconnecting; cleared by the next Caption for it.
+    Reconnecting { speaker: Speaker, attempt: u32 },
     /// Text for the clipboard (CopyAnswer); src-tauri writes it.
     Clipboard(String),
     Error(ProctalError),

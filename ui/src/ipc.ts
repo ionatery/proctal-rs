@@ -9,13 +9,19 @@
  */
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { AppPreferences } from './bindings/AppPreferences';
+import type { AudioDevice } from './bindings/AudioDevice';
+import type { ContextDocument } from './bindings/ContextDocument';
+import type { HistoryEntry } from './bindings/HistoryEntry';
+import type { Permission } from './bindings/Permission';
+import type { PermissionStatus } from './bindings/PermissionStatus';
+import type { Speaker } from './bindings/Speaker';
 import type { EngineEvent } from './bindings/EngineEvent';
 import type { Levels } from './bindings/Levels';
 import type { SessionPhase } from './bindings/SessionPhase';
 import type { UserAction } from './bindings/UserAction';
 import { validateLink } from './markdown/links';
 
-export type { AppPreferences, EngineEvent, Levels, SessionPhase, UserAction };
+export type { AppPreferences, AudioDevice, ContextDocument, EngineEvent, HistoryEntry, Levels, Permission, PermissionStatus, SessionPhase, Speaker, UserAction };
 
 export const COMMANDS = {
   perform: 'perform', // { action: UserAction }
@@ -32,6 +38,17 @@ export const COMMANDS = {
   setEditorFocus: 'set_editor_focus', // { focused: boolean } toggles overlay key-ability
   hideOverlay: 'hide_overlay',
   showMainWindow: 'show_main_window',
+  // ---- Added by A4 (M2: Rust implements these) ----
+  listDevices: 'list_devices', // { speaker: Speaker } -> AudioDevice[]. Interviewer = system-audio (output/loopback) devices -> prefs.output_device; Candidate = microphones -> prefs.input_device. Default device first or flagged is_default.
+  listDocuments: 'list_documents', // () -> ContextDocument[] (oldest first)
+  importDocument: 'import_document', // RAW BODY: invoke(cmd, Uint8Array, { headers: { 'x-doc-name': encodeURIComponent(fileName) } }). Rust parses (pdf/docx/txt/md; <= 10 MB), guesses `kind` from the name (resume/cv -> Resume, jd/job -> JobDescription, else Notes), stores it, returns ContextDocument. Read with tauri::ipc::Request: body is InvokeBody::Raw.
+  saveDocument: 'save_document', // { doc: ContextDocument } -> ContextDocument. doc.id === '' creates (Rust assigns id and imported_at); otherwise replaces the document with that id. Text is stored as given.
+  deleteDocument: 'delete_document', // { id: string }
+  listHistory: 'list_history', // { query: string | null } -> HistoryEntry[] newest first; query = case-insensitive substring over question + answer + feedback text; null/'' = all
+  deleteHistory: 'delete_history', // { id: string }
+  clearHistory: 'clear_history', // ()
+  permissionStatus: 'permission_status', // { permission: Permission } -> PermissionStatus (no prompt)
+  requestPermission: 'request_permission', // { permission: Permission } -> PermissionStatus (may show the OS prompt / open settings)
 } as const;
 
 export type Unsubscribe = () => void;
@@ -140,4 +157,75 @@ export async function hideOverlay(): Promise<void> {
 export async function showMainWindow(): Promise<void> {
   if (!inTauri()) return;
   await invoke(COMMANDS.showMainWindow);
+}
+
+// ---- Audio ----
+
+export async function listDevices(speaker: Speaker): Promise<AudioDevice[]> {
+  if (!inTauri()) return (await mock()).listDevices(speaker);
+  return invoke<AudioDevice[]>(COMMANDS.listDevices, { speaker });
+}
+
+// ---- Context documents ----
+
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+export async function listDocuments(): Promise<ContextDocument[]> {
+  if (!inTauri()) return (await mock()).listDocuments();
+  return invoke<ContextDocument[]>(COMMANDS.listDocuments);
+}
+
+/** Sends the file's raw bytes to Rust (never parsed in the UI) as a raw request body; the name travels percent-encoded in `x-doc-name`. */
+export async function importDocument(name: string, bytes: Uint8Array): Promise<ContextDocument> {
+  if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new Error('That file is larger than 10 MB. Choose a smaller file or paste the text instead.');
+  if (!inTauri()) return (await mock()).importDocument(name, bytes);
+  return invoke<ContextDocument>(COMMANDS.importDocument, bytes, { headers: { 'x-doc-name': encodeURIComponent(name) } });
+}
+
+export async function saveDocument(doc: ContextDocument): Promise<ContextDocument> {
+  if (!inTauri()) return (await mock()).saveDocument(doc);
+  return invoke<ContextDocument>(COMMANDS.saveDocument, { doc });
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  if (!inTauri()) return (await mock()).deleteDocument(id);
+  await invoke(COMMANDS.deleteDocument, { id });
+}
+
+// ---- History ----
+
+export async function listHistory(query: string | null = null): Promise<HistoryEntry[]> {
+  if (!inTauri()) return (await mock()).listHistory(query);
+  return invoke<HistoryEntry[]>(COMMANDS.listHistory, { query });
+}
+
+export async function deleteHistory(id: string): Promise<void> {
+  if (!inTauri()) return (await mock()).deleteHistory(id);
+  await invoke(COMMANDS.deleteHistory, { id });
+}
+
+export async function clearHistory(): Promise<void> {
+  if (!inTauri()) return (await mock()).clearHistory();
+  await invoke(COMMANDS.clearHistory);
+}
+
+// ---- Permissions ----
+
+export async function permissionStatus(permission: Permission): Promise<PermissionStatus> {
+  if (!inTauri()) return (await mock()).permissionStatus(permission);
+  return invoke<PermissionStatus>(COMMANDS.permissionStatus, { permission });
+}
+
+export async function requestPermission(permission: Permission): Promise<PermissionStatus> {
+  if (!inTauri()) return (await mock()).requestPermission(permission);
+  return invoke<PermissionStatus>(COMMANDS.requestPermission, { permission });
+}
+
+// ---- Practice ----
+
+/** Category -> weight (0..10). Rust normalises. */
+export type PracticeMix = Record<string, number>;
+
+export async function startPractice(count: number, mix: PracticeMix): Promise<void> {
+  await perform({ kind: 'StartPractice', count, mix });
 }
