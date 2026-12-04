@@ -151,6 +151,8 @@ pub(crate) struct Actor {
     base: Instant,
 
     listen: Option<Session>,
+    /// Generations of stopped live sessions whose flushed final texts may still arrive.
+    retired: Vec<u64>,
     next_gen: u64,
     answer: Option<InFlight>,
     next_answer_id: u64,
@@ -199,6 +201,7 @@ impl Actor {
             root,
             base: Instant::now(),
             listen: None,
+            retired: Vec::new(),
             next_gen: 0,
             answer: None,
             next_answer_id: 1,

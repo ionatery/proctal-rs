@@ -41,3 +41,12 @@ it('a follow-up on practice feedback streams inline and gets its own chips', () 
   expect(store.answer).toBe('Because.');
   expect(store.suggestions).toEqual(['Ask about trade-offs']);
 });
+
+it('captions render in turn-id order even when an older turn first shows up late', () => {
+  const store = new EngineStore();
+  const cap = (id: number, text: string, is_final: boolean) =>
+    store.apply({ kind: 'Caption', data: { id, speaker: 'Interviewer', text, is_final, started_at_ms: id } });
+  cap(2, 'Please solve', false);
+  cap(1, 'What is the derivative', true);
+  expect(store.captions.map((c) => c.id)).toEqual([1, 2]);
+});

@@ -45,7 +45,9 @@ export class EngineStore {
         this.reconnecting = this.reconnecting.filter((s) => s !== e.data.speaker);
         const i = this.captions.findIndex((c) => c.id === e.data.id);
         if (i >= 0) this.captions[i] = e.data;
-        else this.captions = [...this.captions, e.data].slice(-MAX_CAPTIONS);
+        // Ids follow item order; a turn that first shows up late (its final came after a newer
+        // turn's partial) still belongs above it.
+        else this.captions = [...this.captions, e.data].sort((a, b) => a.id - b.id).slice(-MAX_CAPTIONS);
         break;
       }
       case 'Answer': {

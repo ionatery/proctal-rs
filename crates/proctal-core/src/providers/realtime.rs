@@ -305,6 +305,19 @@ pub(crate) fn parse_event(text: &str) -> ServerEvent {
     }
 }
 
+/// Debug log of a raw server event: type and ids only, never transcript text.
+fn log_event(text: &str) {
+    if let Ok(v) = serde_json::from_str::<Value>(text) {
+        let g = |p: &str| {
+            v.pointer(p)
+                .and_then(Value::as_str)
+                .unwrap_or("-")
+                .to_owned()
+        };
+        debug!(target: "rt_events", "<- {} item={} prev={}", g("/type"), g("/item_id"), g("/previous_item_id"));
+    }
+}
+
 /// Friendly text for the statuses users actually hit; everything else passes through.
 fn explain(e: ProctalError) -> ProctalError {
     match e {
@@ -614,6 +627,9 @@ impl Pipeline {
                 Out::Append(b) => append_msg(b),
                 Out::Commit => COMMIT_MSG.to_owned(),
             };
+            if matches!(front, Out::Commit) {
+                debug!(target: "rt_events", "-> input_audio_buffer.commit");
+            }
             send_text(ws, self.cfg.timing.send_timeout, text).await?;
             self.outbox.pop_front();
             if let Some(l) = self.send_limit.as_mut() {
@@ -643,14 +659,27 @@ impl Pipeline {
     }
 
     async fn on_event(&mut self, text: &str) {
+        log_event(text);
         match parse_event(text) {
             ServerEvent::Committed { item_id } => {
                 self.awaiting_commit = self.awaiting_commit.saturating_sub(1);
                 self.awaiting_since = (self.awaiting_commit > 0).then(Instant::now);
-                self.pending.entry(item_id).or_insert_with(|| Pending {
-                    text: String::new(),
-                    since: Instant::now(),
-                });
+                if !self.pending.contains_key(&item_id) {
+                    self.pending.insert(
+                        item_id.clone(),
+                        Pending {
+                            text: String::new(),
+                            since: Instant::now(),
+                        },
+                    );
+                    // Reserves the item's place in the transcript before any text exists, so
+                    // a segment that completes without deltas cannot land after a newer one.
+                    self.emit(TranscriptionEvent::Partial {
+                        item_id,
+                        text: String::new(),
+                    })
+                    .await;
+                }
             }
             ServerEvent::Delta { item_id, delta } => {
                 if delta.is_empty() {

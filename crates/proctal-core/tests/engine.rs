@@ -931,6 +931,26 @@ async fn late_transcript_from_a_replaced_session_is_ignored() {
     assert!(matches!(ev.last(), Some(EngineEvent::Caption(t)) if t.text == "Fresh words."));
 }
 
+/// Stopping listening flushes the last segment; its final text (queued before the stop and
+/// delivered after it) must still become a caption instead of staying a partial forever.
+#[tokio::test(start_paused = true)]
+async fn final_flushed_by_stop_listening_is_still_captioned() {
+    let mut h = H::new();
+    h.start_listening().await;
+    h.drain();
+    h.trans.partial(I, "a", "Tell me about your");
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if !t.is_final))
+        .await;
+    h.trans.final_(I, "a", "Tell me about your last project.");
+    h.act(UserAction::ToggleListening); // stop
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
+    assert!(
+        matches!(ev.last(), Some(EngineEvent::Caption(t)) if t.text == "Tell me about your last project.")
+    );
+}
+
 /// A late error from the cancelled session must not stop the new one.
 #[tokio::test(start_paused = true)]
 async fn late_transcription_error_does_not_stop_the_new_session() {

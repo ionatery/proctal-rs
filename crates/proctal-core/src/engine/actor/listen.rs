@@ -15,12 +15,22 @@ impl Actor {
     }
 
     pub(super) fn stop_listening(&mut self) {
-        if let Some(s) = self.listen.take() {
-            s.cancel.cancel();
-        }
+        self.retire_listen();
         self.levels = Levels::default();
         self.levels_tx.send_replace(self.levels);
         self.refresh_phase();
+    }
+
+    /// Cancels the live session. The transcription providers flush on cancel and emit the final
+    /// texts of the last segments afterwards, so its generation stays accepted for transcript
+    /// events (and only those).
+    fn retire_listen(&mut self) {
+        if let Some(s) = self.listen.take() {
+            s.cancel.cancel();
+            if s.purpose == Purpose::Live {
+                self.retired.push(s.gen);
+            }
+        }
     }
 
     /// Opens audio and runs transcription for `speakers`. False if it couldn't start.
@@ -36,6 +46,8 @@ impl Actor {
         if let Some(old) = self.listen.take() {
             old.cancel.cancel();
         }
+        // A new session supersedes whatever the stopped one still flushes.
+        self.retired.clear();
         let gen = self.new_gen();
         let cancel = self.root.child_token();
         let hints = keyword_hints(&self.docs(), 20);
@@ -136,9 +148,22 @@ impl Actor {
         self.listen.as_ref().is_some_and(|s| s.silent && !s.heard)
     }
 
+    fn listen_is_practice(&self) -> bool {
+        self.practice.is_some()
+    }
+
     pub(super) fn on_transcript(&mut self, gen: u64, speaker: Speaker, event: TranscriptionEvent) {
-        if !self.listen.as_ref().is_some_and(|s| s.gen == gen) {
+        let live = self.listen.as_ref().is_some_and(|s| s.gen == gen);
+        if !live && !(self.retired.contains(&gen) && !self.listen_is_practice()) {
             return; // late output of a cancelled or replaced session
+        }
+        if !live
+            && !matches!(
+                event,
+                TranscriptionEvent::Partial { .. } | TranscriptionEvent::Final { .. }
+            )
+        {
+            return;
         }
         match &event {
             TranscriptionEvent::Reconnecting { attempt } => {
