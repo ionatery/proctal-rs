@@ -1,0 +1,129 @@
+# Proctal
+
+Proctal is a desktop practice app. It listens to a mock interview or a practice
+conversation (microphone, or system audio where the OS allows it), transcribes
+both sides, and offers suggested answers and feedback in a small overlay that
+stays out of the way of your work. It is built with Rust, Tauri 2 and a Svelte 5
+frontend.
+
+Status: early development (v0.1.0). Not yet released.
+
+## Repository layout
+
+- `crates/proctal-core`: domain logic, tested without any UI. Owns the Rust tests.
+- `crates/proctal-platform`: OS-specific audio, overlay and keyring code.
+- `src-tauri/`: the Tauri app shell, Tauri config, macOS `Info.plist` and entitlements, and icons.
+- `ui/`: the Svelte 5 + TypeScript + Vite frontend (`ui/dist` is the build output).
+- `scripts/`: helper scripts, such as the placeholder icon generator.
+- `.github/workflows/ci.yml`: CI for Linux (core and UI), macOS and Windows builds.
+
+## Prerequisites
+
+- Rust 1.97 or later (`rustup`), stable toolchain.
+- Node.js 22 or later, with npm.
+- macOS 14 or later for macOS builds. Xcode Command Line Tools are required.
+- Windows 10 or 11. WebView2 is bootstrapped by the installer when needed.
+- Linux is used only for core tests and UI checks. The Tauri app itself is not built on Linux in CI.
+
+Install UI dependencies once:
+
+```sh
+npm ci --prefix ui
+```
+
+## Common commands
+
+```sh
+# Core tests (no WebKit or GTK needed)
+cargo test -p proctal-core
+cargo clippy -p proctal-core --all-targets -- -D warnings
+
+# Frontend tests and type check
+npm --prefix ui exec -- vitest run
+npm --prefix ui run check
+
+# Whole workspace compile check
+cargo check --workspace
+
+# Run the desktop app in development (starts Vite on http://localhost:1420)
+npx --yes @tauri-apps/cli@2 dev
+
+# Build installers
+npx --yes @tauri-apps/cli@2 build
+```
+
+Output goes to `target/release/bundle/` (`dmg` and `macos/*.app` on macOS,
+`nsis/*.exe` on Windows).
+
+Regenerate the placeholder icons after replacing the source image:
+
+```sh
+python -I scripts/make-placeholder-icon.py icon-source.png
+npx --yes @tauri-apps/cli@2 icon icon-source.png -o src-tauri/icons
+```
+
+## Code signing and notarization (macOS)
+
+`tauri build` signs and notarizes only when these environment variables are set.
+Without them it produces an unsigned build, which is fine for local development
+but triggers Gatekeeper warnings and resets microphone and audio-capture
+permissions on every build.
+
+| Variable | Contents |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Base64 of the exported Developer ID Application `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | Password for the `.p12` |
+| `APPLE_SIGNING_IDENTITY` | For example `Developer ID Application: Name (TEAMID)` |
+| `APPLE_ID` | Apple ID used for notarization |
+| `APPLE_PASSWORD` | App-specific password for that Apple ID (not the account password) |
+| `APPLE_TEAM_ID` | 10-character team ID |
+
+In CI these are GitHub Actions secrets with the same names. The macOS job
+signs only when `APPLE_SIGNING_IDENTITY` is set.
+
+Hardened runtime is on and the app is not sandboxed. The entitlement
+`com.apple.security.device.audio-input` is declared in `src-tauri/Entitlements.plist`.
+
+## Code signing (Windows)
+
+The NSIS installer is signed by the command in `bundle.windows.signCommand` in
+`src-tauri/tauri.conf.json`. Tauri replaces `%1` with the path of each file to sign.
+The current value is a placeholder (`REPLACE_WITH_ARTIFACT_SIGNING_COMMAND %1`).
+Replace it with the Azure Artifact Signing (Trusted Signing) command, for example
+a `signtool` invocation that uses the Artifact Signing dlib and metadata file, and
+keep `%1` at the end. Until this is done, the Windows build fails by design.
+
+VERIFY: confirm the exact Artifact Signing command line and whether `signCommand`
+accepts a string or an object in the Tauri 2.12 schema.
+
+## Updater signing (minisign)
+
+Auto-updates are signed with a minisign key. The updater requires signed versions
+(`plugins.updater.requireSignedVersion: true`).
+
+1. Generate a fresh key pair with a password. Never use an empty password.
+
+   ```sh
+   npx --yes @tauri-apps/cli@2 signer generate -w ~/.tauri/proctal.key
+   ```
+
+2. Put the printed public key into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`,
+   replacing `REPLACE_WITH_MINISIGN_PUBKEY`.
+3. Store the private key file contents as the CI secret `TAURI_SIGNING_PRIVATE_KEY`,
+   and the password as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Set `plugins.updater.endpoints` to the real HTTPS update manifest URL
+   (currently `REPLACE-WITH-UPDATE-HOST`).
+
+Keep the private key out of the repository and back it up. Losing it means
+existing installs cannot be updated.
+
+VERIFY before the first release: the `requireSignedVersion` key name and location
+in the tauri-plugin-updater 2.12 schema, and whether `tauri build` fails when
+`createUpdaterArtifacts` is true and no private key is present.
+
+## Notes
+
+- The overlay window is hidden at launch and never takes keyboard focus from the
+  app you are working in.
+- Network calls to AI providers happen only in Rust. The webview cannot reach them
+  directly (see the Content Security Policy in `tauri.conf.json`).

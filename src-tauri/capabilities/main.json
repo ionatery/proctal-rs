@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Main window: only the commands it calls.",
+  "windows": ["main"],
+  "permissions": [
+    "allow-get-prefs",
+    "allow-set-prefs",
+    "allow-secret-set",
+    "allow-secret-has",
+    "allow-test-connection",
+    "allow-open-link",
+    "allow-subscribe-phase",
+    "core:window:allow-start-dragging"
+  ]
+}

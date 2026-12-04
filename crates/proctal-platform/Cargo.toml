@@ -1,0 +1,29 @@
+[package]
+name = "proctal-platform"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+proctal-core.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+tracing.workspace = true
+# Per-OS dependencies are added by A2 (macOS) and A3 (Windows) under
+# [target.'cfg(target_os = "...")'.dependencies].
+
+# ---- A2 only edits this block ----
+[target.'cfg(target_os = "macos")'.dependencies]
+
+# ---- A3 only edits this block ----
+[target.'cfg(target_os = "windows")'.dependencies]
+audioadapter-buffers = "5.2.0"
+bytes.workspace = true
+image = "0.25.10"
+keyring-core = "1.1.0"
+rubato = "5.1.0"
+uuid.workspace = true
+wasapi = "0.28.0"
+windows-native-keyring-store = "1.1.0"
+windows-registry = "0.101.0"
+xcap = "0.9.11"

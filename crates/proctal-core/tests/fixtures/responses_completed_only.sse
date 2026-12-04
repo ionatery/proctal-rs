@@ -1,0 +1,6 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_3","status":"in_progress","output":[]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":1,"response":{"id":"resp_3","status":"completed","output":[{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"{\"ok\":true}"}]}],"usage":{"input_tokens":3,"output_tokens":4,"total_tokens":7}}}
+

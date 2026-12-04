@@ -1,0 +1,6 @@
+/target
+node_modules/
+/ui/dist
+*.log
+/src-tauri/gen/
+.claude/settings.local.json

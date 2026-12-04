@@ -1,0 +1,172 @@
+/* Proctal design tokens (PLAN section 5). One warm accent; glass only where content floats.
+   Every modern value has a plain fallback declared first; @supports layers the upgrade on top. */
+:root {
+  color-scheme: light dark;
+
+  /* ---- Fallback palette (hex, prefers-color-scheme) ---- */
+  --ember: #8a5116; /* accent text/icons, live state (dark enough for 4.5:1 on worst-case glass) */
+  --ember-fill: #a45f18; /* primary button fill: white ink = 5.4:1 */
+  --ember-ink: #ffffff;
+  --listening: #4fa877; /* level dot only */
+  --critique: #b03a2e; /* "Improve" only */
+  --text: #1d1c1a;
+  --text-2: #5a5853;
+  --surface: #f5f4f2;
+  --surface-raised: #fdfcfb;
+  --surface-sunk: #ecebe8;
+  --hairline: rgba(30, 24, 16, 0.13);
+  --hairline-strong: rgba(30, 24, 16, 0.22);
+  --code-bg: rgba(30, 24, 16, 0.045);
+  --focus: #2b6cdf;
+
+  /* Type */
+  --font-ui: -apple-system, system-ui, 'Segoe UI Variable', 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  --answer-px: 17px;
+  --answer-lh: 1.45;
+
+  /* Radii */
+  --r-panel: 22px;
+  --r-group: 14px;
+  --r-control: 8px;
+  --r-pill: 999px;
+
+  /* Spacing */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+
+  /* Hairlines: 0.5px on HiDPI */
+  --hair: 1px;
+
+  /* Shadows: layered, soft */
+  --shadow-1: 0 1px 1px rgb(0 0 0 / 0.04), 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-2: 0 1px 1px rgb(0 0 0 / 0.04), 0 4px 8px rgb(0 0 0 / 0.07), 0 12px 24px rgb(0 0 0 / 0.1);
+
+  /* Glass: solid card by default; glass layered under @supports */
+  --glass-bg: var(--surface-raised);
+  --glass-border: var(--hairline);
+  --glass-highlight: rgb(255 255 255 / 0.5);
+  --glass-blur: 18px; /* never above 20px */
+
+  /* Motion. <= 250 ms. Zeroed under reduced motion. */
+  --dur-fast: 120ms;
+  --dur-morph: 220ms;
+  --dur-pulse: 1600ms;
+  --dur-reveal: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ember: #e8a85c;
+    --ember-fill: #e8a85c;
+    --ember-ink: #1c1306;
+    --listening: #7cc79a;
+    --critique: #eb9b91;
+    --text: #f3f1ee;
+    --text-2: #b9b5ae;
+    --surface: #1d1c1b;
+    --surface-raised: #2a2927;
+    --surface-sunk: #151413;
+    --hairline: rgba(255, 245, 230, 0.14);
+    --hairline-strong: rgba(255, 245, 230, 0.24);
+    --code-bg: rgba(255, 245, 230, 0.07);
+    --focus: #7aaaff;
+    --glass-highlight: rgb(255 255 255 / 0.14);
+    --shadow-1: 0 1px 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 1px 1px rgb(0 0 0 / 0.3), 0 4px 8px rgb(0 0 0 / 0.3), 0 12px 24px rgb(0 0 0 / 0.4);
+  }
+}
+
+@media (min-resolution: 2dppx) {
+  :root {
+    --hair: 0.5px;
+  }
+}
+
+/* Host-chosen theme override (works with both branches). */
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+
+/* ---- Modern palette: OKLCH + light-dark(). Warm-tinted grey ramp (hue ~70). ---- */
+@supports (color: light-dark(oklch(0 0 0), oklch(1 0 0))) {
+  :root {
+    --ember: light-dark(oklch(0.46 0.11 60), oklch(0.8 0.115 72));
+    --ember-fill: light-dark(oklch(0.52 0.115 60), oklch(0.8 0.115 72));
+    --ember-ink: light-dark(oklch(1 0 0), oklch(0.2 0.03 70));
+    --listening: light-dark(oklch(0.62 0.12 160), oklch(0.8 0.1 158));
+    --critique: light-dark(oklch(0.47 0.14 28), oklch(0.79 0.11 28));
+    --text: light-dark(oklch(0.22 0.008 70), oklch(0.96 0.004 70));
+    --text-2: light-dark(oklch(0.46 0.01 70), oklch(0.78 0.01 70));
+    --surface: light-dark(oklch(0.972 0.003 80), oklch(0.22 0.004 70));
+    --surface-raised: light-dark(oklch(0.994 0.002 80), oklch(0.27 0.005 70));
+    --surface-sunk: light-dark(oklch(0.94 0.004 80), oklch(0.18 0.004 70));
+    --hairline: light-dark(oklch(0.25 0.01 70 / 0.13), oklch(0.95 0.01 70 / 0.14));
+    --hairline-strong: light-dark(oklch(0.25 0.01 70 / 0.22), oklch(0.95 0.01 70 / 0.24));
+    --code-bg: light-dark(oklch(0.25 0.01 70 / 0.045), oklch(0.95 0.01 70 / 0.07));
+    --focus: light-dark(oklch(0.55 0.19 260), oklch(0.74 0.14 260));
+    --glass-highlight: light-dark(rgb(255 255 255 / 0.55), rgb(255 255 255 / 0.14));
+  }
+}
+
+/* Spring easing via linear(): overshoot of ~3%, settles inside the duration. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(0, 0.32 7%, 0.68 15%, 0.9 25%, 1.025 38%, 1.03 46%, 1.008 62%, 0.997 80%, 1);
+  }
+}
+
+/* ---- Glass: at most 2-4 surfaces per window. ---- */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  :root {
+    /* 70%, not the 55% in the plan: worst-case backdrops (black behind light glass, white behind dark) need it for 4.5:1. */
+    --glass-bg: color-mix(in srgb, Canvas 70%, transparent);
+  }
+  .glass {
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  }
+}
+
+.glass {
+  background: var(--glass-bg);
+  border: var(--hair) solid var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-2);
+}
+
+/* Reduce Transparency: Rust sets this attribute (WebKit lacks prefers-reduced-transparency). Everything solid. */
+:root[data-reduce-transparency] {
+  --glass-bg: var(--surface-raised);
+}
+:root[data-reduce-transparency] .glass,
+:root[data-reduce-transparency] .glass * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass-bg: var(--surface-raised); }
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-morph: 0ms;
+    --dur-pulse: 0ms;
+    --dur-reveal: 0ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

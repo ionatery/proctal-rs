@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Overlay window: only the commands it calls.",
+  "windows": ["overlay"],
+  "permissions": [
+    "allow-perform",
+    "allow-subscribe-events",
+    "allow-subscribe-phase",
+    "allow-subscribe-levels",
+    "allow-get-prefs",
+    "allow-open-link",
+    "allow-capture-screen",
+    "allow-set-editor-focus",
+    "allow-hide-overlay",
+    "allow-show-main-window",
+    "core:window:allow-start-dragging"
+  ]
+}

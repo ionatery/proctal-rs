@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-subscribe-phase"
+description = "Enables the subscribe_phase command without any pre-configured scope."
+commands.allow = ["subscribe_phase"]
+
+[[permission]]
+identifier = "deny-subscribe-phase"
+description = "Denies the subscribe_phase command without any pre-configured scope."
+commands.deny = ["subscribe_phase"]

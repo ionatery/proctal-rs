@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Menu-bar style app: no Dock icon by default. The app switches to the
+       Regular activation policy while the main window is open. -->
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Proctal listens to your microphone only while you start a listening session, so it can transcribe your side of a practice conversation or interview. Audio is sent to the transcription provider you configure and is not stored by Proctal.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Proctal captures the audio playing on this Mac during a session you start, so it can transcribe the other side of a practice conversation or interview. You can stop capture at any time.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Proctal captures a screenshot only when you ask it to, so you can share a question or document with the answer assistant. Nothing is captured in the background.</string>
+</dict>
+</plist>
