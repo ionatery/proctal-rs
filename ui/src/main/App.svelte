@@ -1,15 +1,28 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from '../design/Icon.svelte';
+  import ImageStrip from '../design/ImageStrip.svelte';
+  import { listenForImages } from '../design/imageInput';
   import type { IconName } from '../design/icons';
   import { transition } from '../design/vt';
-  import { getPrefs, setPrefs, type AppPreferences } from '../ipc';
+  import { getPrefs, phase, secretHas, setPrefs, subscribe, type AppPreferences } from '../ipc';
+  import Toaster from './Toaster.svelte';
+  import { toast } from './toast.svelte';
+  import { EngineStore } from '../state/engine.svelte';
   import ConnectionPage from './ConnectionPage.svelte';
+  import AnswersPage from './pages/AnswersPage.svelte';
+  import AudioPage from './pages/AudioPage.svelte';
+  import ContextPage from './pages/ContextPage.svelte';
+  import HistoryPage from './pages/HistoryPage.svelte';
+  import HomePage from './pages/HomePage.svelte';
+  import OnboardingPage from './pages/OnboardingPage.svelte';
+  import PracticePage from './pages/PracticePage.svelte';
+  import ShortcutsPage from './pages/ShortcutsPage.svelte';
   import './main.css';
 
   type Id = 'home' | 'context' | 'practice' | 'answers' | 'audio' | 'connection' | 'shortcuts' | 'history';
   const groups: { items: { id: Id; label: string; icon: IconName; blurb: string }[] }[] = [
-    { items: [{ id: 'home', label: 'Home', icon: 'home', blurb: 'Start a practice session or open the overlay.' }] },
+    { items: [{ id: 'home', label: 'Home', icon: 'home', blurb: 'Start a practice session or pick up where you left off.' }] },
     {
       items: [
         { id: 'context', label: 'Context', icon: 'context', blurb: 'Add your résumé and the job description so questions are grounded in them.' },
@@ -19,7 +32,7 @@
     },
     {
       items: [
-        { id: 'audio', label: 'Audio', icon: 'audio', blurb: 'Pick the microphone and output device, and check that levels move.' },
+        { id: 'audio', label: 'Audio', icon: 'audio', blurb: 'Pick the microphone and system audio device, and check that levels move.' },
         { id: 'connection', label: 'Connection', icon: 'connection', blurb: 'Connect to Azure OpenAI or the OpenAI API.' },
         { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', blurb: 'Up to five global shortcuts.' },
       ],
@@ -32,73 +45,113 @@
   const current = $derived(all.find((s) => s.id === active)!);
   const go = (id: Id) => id !== active && transition(() => (active = id));
 
+  // Sliding pill: measured from the active item, moved with transform only. No transition on first paint.
+  let nav: HTMLElement | undefined = $state();
+  let pill = $state({ y: 0, h: 0, ready: false });
+  $effect(() => {
+    active;
+    const el = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!el) return;
+    pill.y = el.offsetTop;
+    pill.h = el.offsetHeight;
+    requestAnimationFrame(() => (pill.ready = true));
+  });
+
   // Preferences: render and forward only; the engine owns validation.
   let prefs = $state<AppPreferences | null>(null);
-  onMount(() => void getPrefs().then((p) => (prefs = p)));
+  // The UI updates at once; the save is debounced so dragging a slider is one write, not one per tick.
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function patch(change: Partial<AppPreferences>) {
     if (!prefs) return;
     prefs = { ...prefs, ...change };
-    void setPrefs($state.snapshot(prefs) as AppPreferences);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!prefs) return;
+      setPrefs($state.snapshot(prefs) as AppPreferences).catch((e) => toast(e instanceof Error ? e.message : String(e), 'err'));
+    }, 250);
   }
-  const structures = [
-    ['Concise', 'Concise'],
-    ['Structured', 'Structured'],
-    ['CodeFirst', 'Code first'],
-    ['Star', 'STAR'],
-  ] as const;
+  let dropping = $state(false);
+
+  // First run: no endpoint or no key. "Skip" and "Finish" are remembered in this webview's storage (UI-only flag).
+  const ONBOARDED = 'proctal.onboarded';
+  let onboarding = $state(false);
+  function finishOnboarding() {
+    try {
+      localStorage.setItem(ONBOARDED, '1');
+    } catch {
+      /* storage unavailable: onboarding shows again next launch */
+    }
+    transition(() => ((onboarding = false), (active = 'home')));
+  }
+
+  // One engine subscription for the window's lifetime, so a practice session survives page changes.
+  const store = new EngineStore();
+  onMount(() => {
+    void getPrefs().then(async (p) => {
+      prefs = p;
+      let done = false;
+      try {
+        done = localStorage.getItem(ONBOARDED) === '1';
+      } catch {
+        /* ignore */
+      }
+      if (!done && (!p.endpoint.trim() || !(await secretHas('api-key')))) onboarding = true;
+    });
+    const offs = [subscribe(store.apply), phase(store.applyPhase), listenForImages((m) => toast(m, 'err'), (over) => (dropping = over))];
+    return () => offs.forEach((off) => off());
+  });
 </script>
 
-{#snippet toggle(label: string, hint: string, on: boolean, change: (v: boolean) => void)}
-  <div class="row">
-    <div class="row-text"><span>{label}</span><small>{hint}</small></div>
-    <button class="switch" role="switch" aria-checked={on} aria-label={label} onclick={() => change(!on)}><i></i></button>
+<Toaster />
+{#if dropping}
+  <div class="drop-hint" aria-hidden="true">Drop an image to attach it to the next answer</div>
+{/if}
+{#if onboarding && prefs}
+  <OnboardingPage {prefs} onsaved={(p) => (prefs = p)} onfinish={finishOnboarding} />
+{:else}
+  <div class="shell">
+    <nav class="sidebar" aria-label="Sections" bind:this={nav}>
+      <span class="pill-ind" class:ready={pill.ready} style:--iy="{pill.y}px" style:--ih="{pill.h}px" aria-hidden="true"></span>
+      <div class="drag" data-tauri-drag-region></div>
+      {#each groups as g}
+        <ul>
+          {#each g.items as s (s.id)}
+            <li>
+              <button class="item" aria-current={active === s.id ? 'page' : undefined} onclick={() => go(s.id)}>
+                <span class="glyph"><Icon name={s.icon} size={15} /></span>{s.label}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/each}
+    </nav>
+    <main class="content scroll">
+      <div class="drag" data-tauri-drag-region></div>
+      <div class="page">
+        <h1>{current.label}</h1>
+        <p class="blurb">{current.blurb}</p>
+        <ImageStrip images={store.images} label="Images attached to the next answer" />
+
+        {#if active === 'context'}
+          <ContextPage />
+        {:else if active === 'practice'}
+          <PracticePage {store} />
+        {:else if active === 'history'}
+          {#if prefs}<HistoryPage {prefs} {patch} />{/if}
+        {:else if prefs}
+          {#if active === 'home'}
+            <HomePage {prefs} navigate={go} />
+          {:else if active === 'connection'}
+            <ConnectionPage {prefs} onsaved={(p) => (prefs = p)} />
+          {:else if active === 'answers'}
+            <AnswersPage {prefs} {patch} />
+          {:else if active === 'audio'}
+            <AudioPage {prefs} {patch} />
+          {:else if active === 'shortcuts'}
+            <ShortcutsPage {prefs} onsaved={(p) => (prefs = p)} />
+          {/if}
+        {/if}
+      </div>
+    </main>
   </div>
-{/snippet}
-
-<div class="shell">
-  <nav class="sidebar" aria-label="Sections">
-    <div class="drag" data-tauri-drag-region></div>
-    {#each groups as g}
-      <ul>
-        {#each g.items as s (s.id)}
-          <li>
-            <button class="item" aria-current={active === s.id ? 'page' : undefined} onclick={() => go(s.id)}>
-              <span class="glyph"><Icon name={s.icon} size={15} /></span>{s.label}
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/each}
-  </nav>
-  <main class="content scroll">
-    <div class="drag" data-tauri-drag-region></div>
-    <div class="page">
-      <h1>{current.label}</h1>
-      <p class="blurb">{current.blurb}</p>
-
-      {#if active === 'connection' && prefs}
-        <ConnectionPage {prefs} onsaved={(p) => (prefs = p)} />
-      {:else if active === 'answers' && prefs}
-        <section class="card">
-          <h2>Structure</h2>
-          <div class="segmented" role="radiogroup" aria-label="Response structure">
-            {#each structures as [value, label]}
-              <button role="radio" aria-checked={prefs.response_structure === value} onclick={() => patch({ response_structure: value })}>{label}</button>
-            {/each}
-          </div>
-        </section>
-        <section class="card list">
-          {@render toggle('Answer automatically', 'Answer as soon as a question ends.', prefs.auto_answer, (v) => patch({ auto_answer: v }))}
-          {@render toggle('Show captions', 'Live captions in the overlay.', prefs.show_captions, (v) => patch({ show_captions: v }))}
-          {@render toggle('Save history', 'Keep answers on this computer.', prefs.save_history, (v) => patch({ save_history: v }))}
-        </section>
-      {:else if active === 'audio' && prefs}
-        <section class="card list">
-          {@render toggle('Use the microphone', 'Captions of your own voice.', prefs.mic_enabled, (v) => patch({ mic_enabled: v }))}
-        </section>
-      {:else}
-        <section class="card stub">This page is a placeholder.</section>
-      {/if}
-    </div>
-  </main>
-</div>
+{/if}

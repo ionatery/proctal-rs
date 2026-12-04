@@ -2,27 +2,31 @@
 //! No business logic lives here (PLAN section 3).
 
 mod commands;
+mod glass;
 mod hotkeys;
+mod hub;
 mod logging;
-mod m05_shim; // TEMPORARY: delete at M2 when the engine lands.
-mod prefs;
 mod security;
 mod state;
-mod windows;
+mod tray;
+mod shell;
 
 use std::sync::Arc;
 
 use tauri::Manager;
 
 pub fn run() {
-    proctal_core::providers::realtime_check::install_crypto_provider();
-    let builder = tauri::Builder::default()
-        // Must be the first plugin: a second launch shows the first instance's main window.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            windows::show_main(app);
-        }))
+    proctal_core::providers::ws::install_crypto_provider();
+    // Must be the first plugin: a second launch shows the first instance's main window.
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        shell::show_main(app);
+    }));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(hotkeys::plugin())
         .invoke_handler(tauri::generate_handler![
             commands::perform,
@@ -36,9 +40,20 @@ pub fn run() {
             commands::secret_has,
             commands::test_connection,
             commands::capture_screen,
+            commands::add_image,
             commands::set_editor_focus,
             commands::hide_overlay,
             commands::show_main_window,
+            commands::list_devices,
+            commands::list_documents,
+            commands::import_document,
+            commands::save_document,
+            commands::delete_document,
+            commands::list_history,
+            commands::delete_history,
+            commands::clear_history,
+            commands::permission_status,
+            commands::request_permission,
         ])
         .setup(|app| {
             let guard = logging::init(app.handle());
@@ -49,17 +64,18 @@ pub fn run() {
             let state = Arc::new(state);
             app.manage(state.clone());
 
-            windows::create_all(app.handle(), state.reduce_transparency())?;
-            hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys);
-
-            // macOS-only work is deferred (NSPanel overlay, activation policy, vibrancy).
+            // Menu-bar app by default (also LSUIElement); show_main switches to Regular.
             #[cfg(target_os = "macos")]
-            {
-                // TODO(M0.5-mac): tauri-nspanel conversion, Accessory policy, vibrancy.
-            }
+            shell::mac_init_policy(app.handle());
 
-            windows::show_main(app.handle());
-            windows::show_overlay(app.handle());
+            shell::create_all(app.handle(), state.reduce_transparency())?;
+            if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
+                tracing::warn!(error = %e, "hotkeys not fully registered");
+            }
+            tray::create(app.handle())?;
+
+            shell::show_main(app.handle());
+            shell::show_overlay(app.handle());
             Ok(())
         });
 

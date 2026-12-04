@@ -14,14 +14,24 @@ tracing.workspace = true
 
 # ---- A2 only edits this block ----
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", default-features = false, features = ["keychain"] }
+audioadapter-buffers = "5.2.0"
+bytes.workspace = true
+cidre = { version = "=0.30.1", default-features = false, features = ["av", "sc", "core_audio", "blocks", "async", "macos_14_2"] }
+jpeg-encoder = "0.7.1"
+keyring-core = "1.1.0"
+rubato = "5.1.0"
+tokio.workspace = true
+uuid.workspace = true
 
 # ---- A3 only edits this block ----
 [target.'cfg(target_os = "windows")'.dependencies]
 audioadapter-buffers = "5.2.0"
 bytes.workspace = true
-image = "0.25.10"
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 keyring-core = "1.1.0"
 rubato = "5.1.0"
+tokio.workspace = true
 uuid.workspace = true
 wasapi = "0.28.0"
 windows-native-keyring-store = "1.1.0"

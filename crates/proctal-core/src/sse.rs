@@ -3,6 +3,10 @@
 //! multi-line `data:`, `:` comments). Chunks may split anywhere, including inside
 //! a UTF-8 sequence, because lines are decoded only once complete.
 
+/// Longest line and longest accumulated `data` accepted before the parser gives up
+/// (a server that never sends a newline must not grow memory without bound).
+pub const MAX_BYTES: usize = 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SseEvent {
     pub event: Option<String>,
@@ -19,6 +23,7 @@ pub struct SseParser {
     id: Option<String>,
     data: String,
     has_data: bool,
+    overflowed: bool,
 }
 
 impl SseParser {
@@ -26,10 +31,18 @@ impl SseParser {
         Self::default()
     }
 
+    /// True once a line or event exceeded [`MAX_BYTES`]; the parser then ignores all input.
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
+    }
+
     /// Feed the next chunk; returns every event completed by it.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
         let mut out = Vec::new();
         for &b in chunk {
+            if self.overflowed {
+                break;
+            }
             if std::mem::take(&mut self.skip_lf) && b == b'\n' {
                 continue;
             }
@@ -39,6 +52,7 @@ impl SseParser {
                     self.skip_lf = true;
                     self.end_line(&mut out);
                 }
+                _ if self.line.len() >= MAX_BYTES => self.overflowed = true,
                 _ => self.line.push(b),
             }
         }
@@ -67,6 +81,10 @@ impl SseParser {
         };
         match field {
             "data" => {
+                if self.data.len() + value.len() >= MAX_BYTES {
+                    self.overflowed = true;
+                    return;
+                }
                 if self.has_data {
                     self.data.push('\n');
                 }
@@ -173,6 +191,24 @@ mod tests {
         got.extend(p.push(b"\n\r"));
         got.extend(p.push(b"\n"));
         assert_eq!(got, vec![ev(None, "a")]);
+    }
+
+    #[test]
+    fn oversized_line_or_event_stops_the_parser() {
+        let mut p = SseParser::new();
+        assert!(p.push(&vec![b'x'; MAX_BYTES + 1]).is_empty());
+        assert!(p.overflowed());
+        assert!(p.push(b"data: ok
+
+").is_empty(), "ignores input after overflow");
+
+        let mut p = SseParser::new();
+        let line = format!("data: {}
+", "y".repeat(MAX_BYTES / 2));
+        p.push(line.as_bytes());
+        assert!(!p.overflowed());
+        p.push(line.as_bytes());
+        assert!(p.overflowed());
     }
 
     #[test]

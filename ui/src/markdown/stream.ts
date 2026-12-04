@@ -2,7 +2,7 @@ import { remend } from './remend';
 import { renderMarkdown } from './render';
 import { splitBlocks } from './split';
 
-export interface StreamView {
+interface StreamView {
   /** HTML of closed blocks. Entries never change once pushed (until `reset`). */
   frozen: readonly string[];
   /** HTML of the open tail. */

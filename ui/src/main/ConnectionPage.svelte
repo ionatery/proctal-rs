@@ -1,6 +1,7 @@
 <script lang="ts">
   import { secretHas, secretSet, setPrefs, testConnection, type AppPreferences } from '../ipc';
   import type { ProviderKind } from '../bindings/ProviderKind';
+  import { toast } from './toast.svelte';
   import type { Reasoning } from '../bindings/Reasoning';
 
   let { prefs, onsaved }: { prefs: AppPreferences; onsaved: (p: AppPreferences) => void } = $props();
@@ -23,7 +24,6 @@
   const tAzure = $derived(draft.transcribe_provider === 'Azure');
   const tNoun = $derived((draft.transcribe_shared ? azure : tAzure) ? 'deployment' : 'model');
 
-  let saveMsg = $state<{ ok: boolean; text: string } | null>(null);
   let testMsg = $state<{ ok: boolean; text: string } | null>(null);
   let testing = $state(false);
   let tTestMsg = $state<{ ok: boolean; text: string } | null>(null);
@@ -54,14 +54,13 @@
 
   async function save() {
     saving = true;
-    saveMsg = null;
     const next = merged();
     try {
       await setPrefs(next);
       onsaved(next);
-      saveMsg = { ok: true, text: 'Saved.' };
+      toast('Connection saved');
     } catch (e) {
-      saveMsg = { ok: false, text: errText(e) };
+      toast(errText(e), 'err');
     } finally {
       saving = false;
     }
@@ -74,10 +73,9 @@
     try {
       await setPrefs(next);
       onsaved(next);
-      saveMsg = { ok: true, text: 'Saved.' };
       return ' Settings saved.';
     } catch (e) {
-      saveMsg = { ok: false, text: errText(e) };
+      toast(errText(e), 'err');
       return '';
     }
   }
@@ -229,7 +227,6 @@
   <div class="actions">
     <button class="btn" type="submit" disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save'}</button>
     <button class="btn ghost" type="button" disabled={testing} onclick={test}>{testing ? 'Testing…' : 'Test connection'}</button>
-    {#if saveMsg}<span class="status" data-ok={saveMsg.ok ? '' : undefined} data-err={saveMsg.ok ? undefined : ''}>{saveMsg.text}</span>{/if}
     {#if testMsg}<span class="status" role="status" data-ok={testMsg.ok ? '' : undefined} data-err={testMsg.ok ? undefined : ''}>{testMsg.text}</span>{/if}
   </div>
 </form>
@@ -262,17 +259,8 @@
 
 <style>
   .conn { display: contents; }
-  .field { display: grid; gap: 5px; margin-top: var(--s3); }
-  .field > span { font-weight: 600; font-size: 12.5px; }
-  .field small { color: var(--text-2); font-size: 11.5px; line-height: 1.4; }
-  .field code { font-family: ui-monospace, 'SF Mono', 'Cascadia Code', monospace; font-size: 0.95em; }
-  .field input { width: 100%; box-sizing: border-box; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); column-gap: var(--s4); }
-  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin: 0 0 var(--s4); }
-  .btn.ghost { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); box-shadow: none; }
-  .btn.ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 14%, transparent); }
-  .switch-row { display: flex; align-items: center; gap: var(--s3); font-weight: 600; font-size: 12.5px; cursor: pointer; }
-  .hint { display: block; color: var(--text-2); font-size: 11.5px; line-height: 1.4; margin: 4px 0 var(--s3); }
+  .field code { font-family: var(--font-mono); font-size: 0.95em; }
+  .switch-row { display: flex; align-items: center; gap: var(--s3); font-weight: 600; font-size: var(--fs-sm); cursor: pointer; }
+  .hint { display: block; margin: 4px 0 var(--s3); }
   .inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-top: var(--s3); }
-  .status[data-err] { color: var(--critique); }
 </style>

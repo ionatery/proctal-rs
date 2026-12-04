@@ -25,6 +25,10 @@ export function describeError(e: ProctalError): string | null {
       return `Could not save data: ${e.detail}. Check free disk space and permissions.`;
     case 'Import':
       return `Could not import the file: ${e.detail}. Try a PDF, DOCX or text file.`;
+    case 'NothingToAnswer':
+      return 'There is nothing to answer yet. Type a question, or listen until the interviewer asks one.';
+    case 'NoAnswerCaptured':
+      return 'No answer was captured. Check that the microphone is on, then answer again.';
     case 'Unsupported':
       return `Not supported here: ${e.detail}.`;
   }

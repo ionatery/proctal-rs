@@ -1,13 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import Icon from '../design/Icon.svelte';
+  import ImageStrip from '../design/ImageStrip.svelte';
+  import { listenForImages } from '../design/imageInput';
   import { transition } from '../design/vt';
   import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, setEditorFocus, showMainWindow, subscribe } from '../ipc';
+  import { toMeter } from '../design/meter';
   import Markdown from '../markdown/Markdown.svelte';
-  import { OverlayStore } from './store.svelte';
+  import FeedbackView from '../practice/FeedbackView.svelte';
+  import PracticeControls from '../practice/PracticeControls.svelte';
+  import Ring from '../practice/Ring.svelte';
+  import { EngineStore } from '../state/engine.svelte';
   import './overlay.css';
 
-  const store = new OverlayStore();
+  const store = new EngineStore();
 
   let captionsOpen = $state(true);
   let askOpen = $state(false);
@@ -15,6 +21,7 @@
   let askInput: HTMLTextAreaElement | undefined = $state();
   let tray: HTMLElement | undefined = $state();
   let answerPx = $state(17);
+  let dropping = $state(false);
 
   let scroller: HTMLDivElement | undefined = $state();
   let following = $state(true);
@@ -23,17 +30,22 @@
   const kind = $derived(store.phase.kind);
   const listening = $derived(kind === 'Listening');
   const busy = $derived(kind === 'Answering');
-  // Levels arrive as linear RMS (speech ≈ 0.01–0.2). Map −60…0 dBFS onto 0…1 so the dot
-  // responds to ordinary speech instead of only to near-clipping audio.
-  const toMeter = (rms: number) => (rms > 0 ? Math.min(1, Math.max(0, (20 * Math.log10(rms) + 60) / 60)) : 0);
   const level = $derived(toMeter(Math.max(store.levels.interviewer, store.levels.candidate)));
   const phaseLabel = $derived(
     kind === 'Practice' ? `Practice: ${(store.phase as { step: string }).step.toLowerCase()}` : kind === 'Idle' ? 'Not listening' : kind,
   );
-  const ringP = $derived(store.practiceTotal > 0 && store.practiceTimer !== null ? store.practiceTimer / store.practiceTotal : 1);
+
+  // Screen-reader status: phase changes and answer completion (never per token).
+  const answerStatus = $derived(store.streaming ? 'Answering' : store.answer ? 'Answer ready' : '');
 
   onMount(() => {
-    const offs = [subscribe(store.apply), phase(store.applyPhase), levels(store.applyLevels)];
+    const offs = [
+      subscribe(store.apply),
+      phase(store.applyPhase),
+      levels(store.applyLevels),
+      // Paste works while the overlay has keyboard focus (the Ask box); drops work any time.
+      listenForImages((m) => (store.notice = m), (over) => (dropping = over)),
+    ];
     void getPrefs().then((p) => {
       captionsOpen = p.show_captions;
       answerPx = p.answer_font_px;
@@ -100,13 +112,20 @@
   }
 
   const speakerLabel = (s: string) => (s === 'Interviewer' ? 'Interviewer' : 'You');
-  const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 </script>
 
-<main class="overlay glass" data-phase={kind} style:--answer-px="{answerPx}px">
+<svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
+
+<main class="overlay glass" class:dropping data-phase={kind} style:--answer-px="{answerPx}px">
+  <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>
+  <div class="sr-only" role="status">{answerStatus}</div>
+  {#if dropping}
+    <div class="drop-hint" aria-hidden="true">Drop an image to attach it</div>
+  {/if}
+  <div class="glow" style:--level={level} aria-hidden="true"></div>
   <header class="toolbar" data-tauri-drag-region>
     <button class="pill listen" class:on={listening} aria-pressed={listening} onclick={() => perform({ kind: 'ToggleListening' })} title="Start or stop listening">
-      <span class="dot" class:live={listening} style:--level={level} aria-hidden="true"></span>
+      <span class="dot" class:live={listening} style:--level={listening ? level : 0} aria-hidden="true"></span>
       <span class="label">{listening ? 'Listening' : kind === 'Connecting' ? 'Connecting' : 'Listen'}</span>
     </button>
 
@@ -121,19 +140,19 @@
     {/if}
     <button class="pill" onclick={() => captureScreen()} title="Capture the screen"><Icon name="capture" /><span class="label">Capture</span></button>
     <button class="pill" aria-expanded={askOpen} onclick={openAsk} title="Type a question"><Icon name="ask" /><span class="label">Ask</span></button>
-    <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
+    <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null, mix: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
     <span class="grow" data-tauri-drag-region></span>
-    <button class="pill icon-only" popovertarget="more-tray" aria-haspopup="menu" aria-label="More" title="More"><Icon name="more" size={18} /></button>
+    <button class="pill icon-only" popovertarget="more-tray" aria-label="More actions" title="More"><Icon name="more" size={18} /></button>
     <button class="pill icon-only" onclick={() => hideOverlay()} aria-label="Hide overlay" title="Hide overlay"><Icon name="hide" size={16} /></button>
   </header>
 
-  <div id="more-tray" class="tray glass" popover="auto" role="menu" bind:this={tray}>
-    <button class="item" role="menuitem" onclick={() => act(() => perform({ kind: 'CopyAnswer' }))}>Copy answer</button>
-    <button class="item" role="menuitem" onclick={() => act(() => perform({ kind: 'ClearTranscript' }))}>Clear transcript</button>
-    <button class="item" role="menuitem" onclick={() => act(() => perform({ kind: 'ClearImages' }))}>Remove images</button>
-    <button class="item" role="menuitem" onclick={() => act(() => perform({ kind: 'AnswerImages' }))}>Answer from images</button>
+  <div id="more-tray" class="tray glass" popover="auto" aria-label="More actions" bind:this={tray}>
+    <button class="item" onclick={() => act(() => perform({ kind: 'CopyAnswer' }))}>Copy answer</button>
+    <button class="item" onclick={() => act(() => perform({ kind: 'ClearTranscript' }))}>Clear transcript</button>
+    <button class="item" onclick={() => act(() => perform({ kind: 'ClearImages' }))}>Remove images</button>
+    <button class="item" onclick={() => act(() => perform({ kind: 'AnswerImages' }))}>Answer from images</button>
     <hr />
-    <button class="item" role="menuitem" onclick={() => act(() => showMainWindow())}>Open Proctal</button>
+    <button class="item" onclick={() => act(() => showMainWindow())}>Open Proctal</button>
   </div>
 
   {#if askOpen}
@@ -159,10 +178,10 @@
     <button class="rail-toggle" aria-expanded={captionsOpen} onclick={() => void transition(() => (captionsOpen = !captionsOpen))}>
       <span class="chev" class:open={captionsOpen} aria-hidden="true">›</span>
       Captions
-      <span class="status">{phaseLabel}</span>
+      <span class="status" aria-hidden="true">{store.reconnecting.length ? 'Reconnecting…' : phaseLabel}</span>
     </button>
     {#if captionsOpen}
-      <div class="rail-list scroll selectable" bind:this={captionList}>
+      <div class="rail-list scroll selectable" aria-live="off" bind:this={captionList}>
         {#each store.captions as c (c.id)}
           <p class="cap" class:me={c.speaker === 'Candidate'} class:partial={!c.is_final}>
             <b>{speakerLabel(c.speaker)}</b>
@@ -175,16 +194,7 @@
     {/if}
   </section>
 
-  {#if store.images.length > 0}
-    <div class="thumbs">
-      {#each store.images as img (img.id)}
-        <span class="thumb">
-          <img src={img.data_url} alt="Attached screenshot" width={img.width} height={img.height} />
-          <button class="x" aria-label="Remove image" onclick={() => perform({ kind: 'RemoveImage', id: img.id })}>×</button>
-        </span>
-      {/each}
-    </div>
-  {/if}
+  <ImageStrip images={store.images} />
 
   {#if store.notice}
     <div class="notice" role="alert">
@@ -196,19 +206,17 @@
   {#if store.practiceQuestion}
     <div class="practice">
       <div class="practice-text">
-        <span class="chip">{store.practiceQuestion.category} · {store.practiceQuestion.index + 1} of {store.practiceQuestion.total}</span>
+        <span class="kicker">{store.practiceQuestion.category} · {store.practiceQuestion.index + 1} of {store.practiceQuestion.total}</span>
         <p class="selectable">{store.practiceQuestion.text}</p>
       </div>
       {#if store.practiceTimer !== null}
-        <div class="ring" style:--p={ringP} role="timer" aria-label="Time left in your turn">
-          <span class="ring-t">{mmss(store.practiceTimer)}</span>
-          <span class="ring-l">your turn</span>
-        </div>
+        <Ring remaining={store.practiceTimer} total={store.practiceTotal} />
       {/if}
     </div>
+    <PracticeControls step={store.practiceStep} last={store.practiceQuestion.index + 1 >= store.practiceQuestion.total} pill />
   {/if}
 
-  <div class="answer scroll" bind:this={scroller} onscroll={onScroll}>
+  <div class="answer scroll" role="region" aria-label="Answer" aria-busy={store.streaming} bind:this={scroller} onscroll={onScroll}>
     {#if store.question}
       <p class="question selectable">{store.question}</p>
     {/if}
@@ -220,33 +228,13 @@
           <span class="skeleton" aria-hidden="true"></span><span class="skeleton short" aria-hidden="true"></span>
           <span class="sr-only">Thinking</span>
         {:else}
-          <Icon name="answer" size={22} />
+          <span class="orb"><Icon name="answer" size={22} /></span>
           <p>Press <b>Answer</b>, or start listening and Proctal will answer the last question.</p>
         {/if}
       </div>
     {/if}
     {#if store.feedback}
-      <div class="feedback">
-        <ul class="scores">
-          {#each store.feedback.scores as s, i (s.criterion)}
-            <li style:--i={i} style:--v={s.score / 5} title={s.note}>
-              <span class="crit">{s.criterion}</span>
-              <span class="bar" role="img" aria-label="{s.score} out of 5"><i></i></span>
-              <span class="num">{s.score}<small>/5</small></span>
-            </li>
-          {/each}
-        </ul>
-        {#if store.feedback.worked.length}
-          <h3 class="worked">What worked</h3>
-          <ul class="points">{#each store.feedback.worked as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
-        {/if}
-        {#if store.feedback.improve.length}
-          <h3 class="improve">Improve</h3>
-          <ul class="points improve">{#each store.feedback.improve as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
-        {/if}
-        <h3>Model answer</h3>
-        <Markdown text={store.feedback.model_answer} />
-      </div>
+      <FeedbackView feedback={store.feedback} />
     {/if}
   </div>
   {#if !following && store.answer}

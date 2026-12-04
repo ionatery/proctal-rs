@@ -1,21 +1,28 @@
-//! Tauri commands: one-line forwards. No business logic.
+//! Tauri commands: one-line forwards to the engine and core stores. No business logic.
 
 use std::sync::Arc;
 
-use base64::Engine as _;
+use proctal_core::import::{guess_kind, MAX_DOC_BYTES};
 use proctal_core::providers::{API_KEY_ACCOUNT, TRANSCRIBE_KEY_ACCOUNT};
-use proctal_core::{AppPreferences, AttachmentThumb, EngineEvent, Levels, SessionPhase, UserAction};
-use tauri::ipc::Channel;
+use proctal_core::store::sanitize_prefs;
+use proctal_core::{
+    AppPreferences, AudioDevice, ContextDocument, DocKind, EngineEvent, HistoryEntry, Levels,
+    Permission, PermissionStatus, ProctalError, SessionPhase, Speaker, UserAction,
+};
+use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::broadcast::error::RecvError;
+use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::{hotkeys, security, windows};
+use crate::{hotkeys, security, shell};
 
 type S<'a> = State<'a, Arc<AppState>>;
 type Res<T> = Result<T, String>;
+
+/// Pasted or dropped images: same cap as the engine's own input limit.
+const MAX_IMAGE_BYTES: usize = 25 * 1024 * 1024;
 
 fn msg(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -23,67 +30,45 @@ fn msg(e: impl std::fmt::Display) -> String {
 
 #[tauri::command]
 pub fn perform(state: S<'_>, action: UserAction) {
-    state.shim.perform(action);
+    state.perform(action);
 }
 
 #[tauri::command]
 pub fn subscribe_events(state: S<'_>, on_event: Channel<EngineEvent>) {
-    tracing::debug!("subscribe_events");
-    let mut rx = state.shim.events();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            match rx.recv().await {
-                Ok(e) => {
-                    if on_event.send(e).is_err() {
-                        break; // webview gone or reloaded
-                    }
-                }
-                Err(RecvError::Lagged(n)) => tracing::warn!(dropped = n, "event subscriber lagged"),
-                Err(RecvError::Closed) => break,
-            }
-        }
-    });
+    state.hub.subscribe_events(on_event);
 }
 
 #[tauri::command]
 pub fn subscribe_phase(state: S<'_>, on_event: Channel<SessionPhase>) {
-    tracing::debug!("subscribe_phase");
-    let mut rx = state.shim.phase();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            let v = *rx.borrow_and_update();
-            if on_event.send(v).is_err() || rx.changed().await.is_err() {
-                break;
-            }
-        }
-    });
+    state.hub.subscribe_phase(on_event);
 }
 
 #[tauri::command]
 pub fn subscribe_levels(state: S<'_>, on_event: Channel<Levels>) {
-    tracing::debug!("subscribe_levels");
-    let mut rx = state.shim.levels();
-    tauri::async_runtime::spawn(async move {
-        // The producer publishes at <= 20 Hz; `changed` coalesces anything faster.
-        while rx.changed().await.is_ok() {
-            let v = *rx.borrow_and_update();
-            if on_event.send(v).is_err() {
-                break;
-            }
-        }
-    });
+    state.hub.subscribe_levels(on_event);
 }
 
 #[tauri::command]
 pub fn get_prefs(state: S<'_>) -> AppPreferences {
-    tracing::debug!("get_prefs");
     state.prefs_snapshot()
 }
 
-#[tauri::command]
+/// Re-registers hotkeys first: a conflicting shortcut rejects the save and keeps the old ones.
+/// Runs off the main thread (hotkey registration plus an fsync) and one save at a time.
+#[tauri::command(async)]
 pub fn set_prefs(app: AppHandle, state: S<'_>, prefs: AppPreferences) -> Res<()> {
-    let saved = state.update_prefs(prefs).map_err(msg)?;
-    hotkeys::apply(&app, &saved.hotkeys);
+    let _gate = state.prefs_gate.lock().unwrap_or_else(|p| p.into_inner());
+    let prefs = sanitize_prefs(prefs).map_err(msg)?;
+    let old = state.prefs_snapshot().hotkeys;
+    if prefs.hotkeys != old {
+        if let Err(e) = hotkeys::apply(&app, &prefs.hotkeys) {
+            if let Err(e2) = hotkeys::apply(&app, &old) {
+                tracing::warn!(error = %e2, "couldn't restore previous hotkeys");
+            }
+            return Err(e);
+        }
+    }
+    state.save_prefs(prefs).map_err(msg)?;
     Ok(())
 }
 
@@ -98,7 +83,7 @@ pub enum TestTarget {
 /// first token (answer) or to the first realtime session event (transcription).
 #[tauri::command]
 pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTarget) -> Res<u64> {
-    let prefs = crate::prefs::sanitize(prefs).map_err(msg)?;
+    let prefs = sanitize_prefs(prefs).map_err(msg)?;
     match target {
         TestTarget::Answer => {
             proctal_core::providers::check_connection(state.factory.as_ref(), &prefs).await.map_err(msg)
@@ -109,7 +94,7 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
                 &prefs,
             )
             .map_err(msg)?;
-            proctal_core::providers::realtime_check::check_realtime(&conn).await.map_err(msg)
+            proctal_core::providers::ws::check_realtime(&conn).await.map_err(msg)
         }
     }
 }
@@ -144,52 +129,162 @@ fn check_account(account: &str) -> Res<()> {
 }
 
 /// `value: None` (or blank) deletes. Keys are write-only from the UI's point of view.
-#[tauri::command]
-pub async fn secret_set(state: S<'_>, account: String, value: Option<String>) -> Res<()> {
+#[tauri::command(async)]
+pub fn secret_set(state: S<'_>, account: String, value: Option<String>) -> Res<()> {
     check_account(&account)?;
     let value = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     state.platform.secrets.set(&account, value.as_deref()).map_err(msg)
 }
 
-#[tauri::command]
-pub async fn secret_has(state: S<'_>, account: String) -> Res<bool> {
+#[tauri::command(async)]
+pub fn secret_has(state: S<'_>, account: String) -> Res<bool> {
     check_account(&account)?;
-    tracing::debug!("secret_has");
     Ok(state.platform.secrets.get(&account).map_err(msg)?.is_some_and(|v| !v.is_empty()))
+}
+
+/// Captures the display under the pointer and hands the JPEG to the engine
+/// (`AddImage`); the thumbnail comes back as `EngineEvent::Images`.
+pub async fn capture_into_engine(state: &AppState) -> Result<(), ProctalError> {
+    let att = state.platform.capture.capture_display_under_pointer().await?;
+    state.perform(UserAction::AddImage(att.jpeg));
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn capture_screen(state: S<'_>) -> Res<()> {
-    let att = state.platform.capture.capture_display_under_pointer().await.map_err(msg)?;
-    let thumb = tauri::async_runtime::spawn_blocking(move || thumbnail(&att)).await.map_err(msg)??;
-    state.shim.emit(EngineEvent::Images(vec![thumb]));
+    capture_into_engine(&state).await.map_err(msg)
+}
+
+/// Raw request body = image bytes (PNG, JPEG or WebP), from a paste or a drop. The engine
+/// decodes, downsizes and answers with `EngineEvent::Images`.
+#[tauri::command]
+pub fn add_image(state: S<'_>, request: Request<'_>) -> Res<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Couldn't add the image: no image data was sent.".into());
+    };
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("That image is larger than 25 MB. Use a smaller one.".into());
+    }
+    if !is_supported_image(bytes) {
+        return Err("Use a PNG, JPEG or WebP image.".into());
+    }
+    state.perform(UserAction::AddImage(bytes.clone().into()));
     Ok(())
 }
 
-fn thumbnail(att: &proctal_core::Attachment) -> Res<AttachmentThumb> {
-    let img = image::load_from_memory(&att.jpeg).map_err(msg)?.thumbnail(160, 160);
-    let mut out = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg).map_err(msg)?;
-    let b64 = base64::engine::general_purpose::STANDARD.encode(&out);
-    Ok(AttachmentThumb {
-        id: att.id,
-        data_url: format!("data:image/jpeg;base64,{b64}"),
-        width: att.width,
-        height: att.height,
-    })
+/// Magic-number check: PNG, JPEG, or WebP (`RIFF....WEBP`).
+fn is_supported_image(b: &[u8]) -> bool {
+    b.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        || b.starts_with(&[0xFF, 0xD8, 0xFF])
+        || (b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP")
 }
 
 #[tauri::command]
 pub fn set_editor_focus(app: AppHandle, focused: bool) {
-    windows::set_editor_focus(&app, focused);
+    shell::set_editor_focus(&app, focused);
 }
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    windows::hide_overlay(&app);
+    shell::hide_overlay(&app);
 }
 
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) {
-    windows::show_main(&app);
+    shell::show_main(&app);
+}
+
+// ---- Audio ----
+
+#[tauri::command(async)]
+pub fn list_devices(state: S<'_>, speaker: Speaker) -> Res<Vec<AudioDevice>> {
+    state.platform.audio.list_devices(speaker).map_err(msg)
+}
+
+// ---- Context documents ----
+
+#[tauri::command]
+pub fn list_documents(state: S<'_>) -> Res<Vec<ContextDocument>> {
+    state.list_documents().map_err(msg)
+}
+
+/// Raw request body = file bytes; the percent-encoded name travels in `x-doc-name`.
+#[tauri::command]
+pub async fn import_document(state: S<'_>, request: Request<'_>) -> Res<ContextDocument> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Couldn't import the document: no file data was sent.".into());
+    };
+    if bytes.len() > MAX_DOC_BYTES {
+        return Err("That file is larger than 10 MB. Choose a smaller file or paste the text instead.".into());
+    }
+    let raw = request.headers().get("x-doc-name").and_then(|v| v.to_str().ok()).unwrap_or("document");
+    let name = percent_encoding::percent_decode_str(raw).decode_utf8_lossy().into_owned();
+    let kind = guess_kind(&name);
+    let bytes = bytes.clone();
+    let doc = tauri::async_runtime::spawn_blocking(move || proctal_core::import::import_bytes(&name, &bytes, kind))
+        .await
+        .map_err(msg)?
+        .map_err(msg)?;
+    let saved = doc.clone();
+    state.with_documents(|store| Ok((store.upsert(saved)?, ()))).map_err(msg)?;
+    Ok(doc)
+}
+
+/// The UI sends `id: ""` to create; Rust then assigns the id and import time.
+#[derive(serde::Deserialize)]
+pub struct DocInput {
+    id: String,
+    title: String,
+    kind: DocKind,
+    text: String,
+    #[serde(default)]
+    imported_at: i64,
+}
+
+#[tauri::command(async)]
+pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
+    let id = if doc.id.trim().is_empty() { None } else { Some(Uuid::parse_str(doc.id.trim()).map_err(msg)?) };
+    let out = state
+        .with_documents(|store| {
+            let (out, docs) = store.save_input(id, doc.title, doc.kind, doc.text, doc.imported_at)?;
+            Ok((docs, out))
+        })
+        .map_err(msg)?;
+    Ok(out)
+}
+
+#[tauri::command(async)]
+pub fn delete_document(state: S<'_>, id: String) -> Res<()> {
+    let id = Uuid::parse_str(&id).map_err(msg)?;
+    state.with_documents(|store| Ok((store.remove(id)?, ()))).map_err(msg)
+}
+
+// ---- History ----
+
+#[tauri::command(async)]
+pub fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<HistoryEntry>> {
+    state.history.search(query.as_deref().unwrap_or(""), 0, usize::MAX).map_err(msg)
+}
+
+#[tauri::command(async)]
+pub fn delete_history(state: S<'_>, id: String) -> Res<()> {
+    state.history.delete(Uuid::parse_str(&id).map_err(msg)?).map_err(msg)
+}
+
+#[tauri::command(async)]
+pub fn clear_history(state: S<'_>) -> Res<()> {
+    state.history.clear().map_err(msg)
+}
+
+// ---- Permissions ----
+
+#[tauri::command(async)]
+pub fn permission_status(state: S<'_>, permission: Permission) -> PermissionStatus {
+    state.platform.permissions.status(permission)
+}
+
+#[tauri::command(async)]
+pub fn request_permission(state: S<'_>, permission: Permission) -> PermissionStatus {
+    state.platform.permissions.request(permission);
+    state.platform.permissions.status(permission)
 }

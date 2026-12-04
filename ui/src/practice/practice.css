@@ -1,0 +1,68 @@
+/* Shared by the overlay and the main window: the "your turn" ring and the feedback view. */
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--ember) calc(var(--p) * 360deg), var(--hairline) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+  /* The countdown glides between the 1 Hz ticks. */
+  transition: --p 1s linear;
+}
+.ring::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--ember) 14%, transparent), transparent 70%);
+  pointer-events: none;
+}
+.ring[data-low]::before { background: conic-gradient(var(--critique) calc(var(--p) * 360deg), var(--hairline) 0); }
+@property --p { syntax: '<number>'; inherits: false; initial-value: 1; }
+.ring-t { position: relative; font-size: var(--fs-md); font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.ring-l { position: relative; font-size: 10px; letter-spacing: 0.02em; color: var(--text-2); text-transform: lowercase; }
+/* Feedback: rubric bars + lists. critique colour only on Improve. */
+.feedback h3 { font-size: var(--fs-sm); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); margin: var(--s4) 0 var(--s2); }
+.feedback h3.improve { color: var(--critique); }
+.scores { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-variant-numeric: tabular-nums; }
+.scores li { display: grid; grid-template-columns: minmax(0, 9em) 1fr 2.6em; align-items: center; gap: var(--s3); font-size: 14px; }
+.scores .crit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { height: 6px; border-radius: 3px; background: var(--hairline); overflow: hidden; }
+/* transform, not width: the fill is composited. */
+.bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--ember) 70%, transparent), var(--ember)); transform: scaleX(var(--v)); transform-origin: left; transition: transform var(--dur-3) var(--spring-soft) calc(var(--n, 0) * 90ms + var(--i) * 70ms + 120ms); }
+@starting-style { .bar i { transform: scaleX(0); } }
+.num { text-align: end; font-weight: 600; }
+.num small { color: var(--text-2); font-weight: 400; }
+.points { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: var(--fs-md); line-height: 1.4; text-wrap: pretty; }
+.points li { position: relative; padding-inline-start: 1.1em; }
+/* Staggered reveal after scoring: each section (--n), then each rubric row (--i). */
+.feedback > section, .scores li { animation: reveal var(--dur-3) var(--ease) calc(var(--n, 0) * 140ms + var(--i, 0) * 60ms) both; }
+.points li::before { content: ''; position: absolute; inset-inline-start: 0; top: 0.55em; width: 6px; height: 6px; border-radius: 50%; background: var(--ember); }
+.points.improve li::before { background: var(--critique); }
+.feedback .md { margin-top: 0; }
+
+/* Shared kicker: "Behavioural · 2 of 5" */
+.kicker { color: var(--ember); font-weight: 600; font-size: var(--fs-sm); letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+
+/* Completion: one tasteful moment. A badge springs in and a single ring ripples out. */
+.done { display: grid; justify-items: center; gap: var(--s2); text-align: center; padding: var(--s5) var(--s4) var(--s4); }
+.done h2 { margin: var(--s2) 0 0; font-size: var(--fs-xl); text-transform: none; letter-spacing: -0.02em; color: var(--text); }
+.done p { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.done-badge { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; color: var(--ember-ink); background: linear-gradient(to bottom, color-mix(in srgb, var(--ember-fill) 88%, white), var(--ember-fill)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 10px 26px -8px color-mix(in srgb, var(--ember) 70%, transparent); animation: pop var(--dur-3) var(--spring-bouncy) both; }
+.done-badge::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--ember); opacity: 0; animation: ripple 900ms var(--ease) 150ms 1 both; }
+@keyframes ripple { from { transform: scale(1); opacity: 0.55; } to { transform: scale(1.9); opacity: 0; } }
+.done-badge .icon { stroke-width: 2.4; }
+.done-badge .icon path { stroke-dasharray: 24; animation: draw 420ms var(--ease) 180ms both; }
+@keyframes draw { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }

@@ -1,7 +1,12 @@
 //! Provider implementations behind the `AnswerProvider` / `TranscriptionProvider` traits.
 
-pub mod realtime_check;
+pub mod realtime;
 pub mod responses;
+pub mod vad;
+pub mod ws;
+
+/// Old module path, kept until src-tauri switches to `providers::ws`.
+pub use ws as realtime_check;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +20,7 @@ use crate::{
 use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
 
+pub use realtime::RealtimeTranscription;
 pub use responses::ResponsesProvider;
 
 /// Keychain account holding the API key.
@@ -30,6 +36,22 @@ pub struct TranscriptionConnection {
     pub endpoint: Url,
     pub key: Redacted<String>,
     pub model: String,
+}
+
+/// Reads and trims the API key stored under `account`; missing or blank is `NotConfigured`.
+fn read_key(secrets: &dyn SecretStore, account: &str) -> Result<Redacted<String>> {
+    match secrets.get(account)? {
+        Some(k) if !k.trim().is_empty() => Ok(Redacted::new(k.trim().to_owned())),
+        _ => Err(ProctalError::NotConfigured),
+    }
+}
+
+/// Header name and value carrying the API key for `provider` (Azure `api-key`, OpenAI bearer).
+pub(crate) fn auth_header(provider: ProviderKind, key: &str) -> (&'static str, String) {
+    match provider {
+        ProviderKind::Azure => ("api-key", key.to_owned()),
+        ProviderKind::OpenAi => ("authorization", format!("Bearer {key}")),
+    }
 }
 
 /// Shared: the answer provider/endpoint and `api-key`. Not shared: the `transcribe_*`
@@ -48,16 +70,14 @@ pub fn transcription_connection(
         return Err(ProctalError::NotConfigured);
     }
     let endpoint = validate_endpoint(endpoint)?;
-    let key = match secrets.get(account)? {
-        Some(k) if !k.trim().is_empty() => Redacted::new(k.trim().to_owned()),
-        _ => return Err(ProctalError::NotConfigured),
-    };
+    let key = read_key(secrets, account)?;
     Ok(TranscriptionConnection { provider, endpoint, key, model: model.to_owned() })
 }
 
 /// Builds the shared HTTP client for providers that carry credentials: https only,
 /// redirects disabled (a redirect would forward the key to another host), timeouts set.
 pub fn secure_http_client() -> Result<reqwest::Client> {
+    ws::install_crypto_provider();
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .https_only(true)
@@ -88,15 +108,13 @@ impl ProviderFactory for DefaultProviderFactory {
             return Err(ProctalError::NotConfigured);
         }
         let endpoint = validate_endpoint(&prefs.endpoint)?;
-        let key = match self.secrets.get(API_KEY_ACCOUNT)? {
-            Some(k) if !k.trim().is_empty() => Redacted::new(k.trim().to_owned()),
-            _ => return Err(ProctalError::NotConfigured),
-        };
+        let key = read_key(self.secrets.as_ref(), API_KEY_ACCOUNT)?;
         Ok(Arc::new(ResponsesProvider::new(self.client.clone(), prefs.provider, &endpoint, key)))
     }
 
-    fn transcription(&self, _prefs: &AppPreferences) -> Result<Arc<dyn TranscriptionProvider>> {
-        Err(ProctalError::Unsupported("transcription (M1)".into()))
+    fn transcription(&self, prefs: &AppPreferences) -> Result<Arc<dyn TranscriptionProvider>> {
+        let conn = transcription_connection(self.secrets.as_ref(), prefs)?;
+        Ok(Arc::new(RealtimeTranscription::new(&conn, &prefs.language)?))
     }
 }
 
@@ -248,8 +266,16 @@ mod tests {
     }
 
     #[test]
-    fn transcription_is_unsupported_for_now() {
+    fn transcription_factory_requires_configuration() {
         let f = DefaultProviderFactory::new(Arc::new(MemSecrets::default())).unwrap();
-        assert!(matches!(f.transcription(&prefs("")), Err(ProctalError::Unsupported(_))));
+        assert!(matches!(f.transcription(&prefs("")), Err(ProctalError::NotConfigured)));
+    }
+
+    #[test]
+    fn transcription_factory_builds_with_key() {
+        let s = Arc::new(MapSecrets::default());
+        s.set("api-key", Some("k")).unwrap();
+        let f = DefaultProviderFactory::new(s).unwrap();
+        assert!(f.transcription(&tprefs(true)).is_ok());
     }
 }

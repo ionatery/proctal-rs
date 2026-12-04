@@ -48,27 +48,46 @@
 .md tr:last-child td { border-bottom: 0; }
 .md th { font-weight: 600; background: var(--code-bg); color: var(--text-2); font-size: 0.92em; }
 
-/* Code blocks */
-.md .code-block { margin: 0 0 0.9em; border: var(--hair) solid var(--hairline); border-radius: var(--r-group); background: var(--code-bg); overflow: hidden; }
-.md .code-head { display: flex; align-items: center; justify-content: space-between; padding: 3px 4px 3px var(--s3); border-bottom: var(--hair) solid var(--hairline); }
-.md .code-lang { font: 600 11px var(--font-mono); letter-spacing: 0.04em; text-transform: lowercase; color: var(--text-2); }
+/* Horizontal scroll shadow: Markdown.svelte toggles data-sl / data-sr on scrollers; the edge fades out via mask. */
+.md :is(.code-block pre, .math-block) {
+  --fl: 0px;
+  --fr: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+}
+.md :is(.code-block pre, .math-block)[data-sl] { --fl: 22px; }
+.md :is(.code-block pre, .math-block)[data-sr] { --fr: 22px; }
+
+/* Code blocks: header strip with language chip and a copy button that acknowledges the click. */
+.md .code-block { margin: 0 0 0.9em; border: var(--hair) solid var(--hairline); border-radius: var(--r-group); background: var(--code-bg); overflow: hidden; box-shadow: inset 0 1px 0 var(--glass-highlight); }
+.md .code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px var(--s3); border-bottom: var(--hair) solid var(--hairline); background: color-mix(in srgb, var(--text) 3.5%, transparent); }
+.md .code-lang { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--fs-xs) var(--font-mono); letter-spacing: 0.04em; text-transform: lowercase; color: var(--text-2); }
+.md .code-lang::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--ember) 80%, transparent); }
 .md .code-copy {
-  border: 0; background: transparent; color: var(--text-2); font-size: 12px; padding: 3px 9px; border-radius: var(--r-pill);
-  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  position: relative; border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-sm); padding: 3px 10px; border-radius: var(--r-pill);
+  transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-2) var(--spring);
 }
 .md .code-copy:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
-.md .code-copy[data-copied] { color: var(--ember); }
-.md .code-block pre { margin: 0; padding: var(--s3) var(--s4); overflow-x: auto; background: transparent !important; tab-size: 4; }
+.md .code-copy:active { transform: scale(0.94); }
+.md .code-copy[data-copied] { color: var(--ember); background: color-mix(in srgb, var(--ember) 12%, transparent); animation: copied var(--dur-3) var(--spring-bouncy); }
+.md .code-copy[data-copied]::before { content: '\2713'; display: inline-block; margin-inline-end: 4px; animation: pop var(--dur-2) var(--spring-bouncy) both; }
+@keyframes copied { 40% { transform: scale(1.08); } }
+.md .code-block pre { margin: 0; padding: var(--s3) var(--s4); overflow-x: auto; background: transparent !important; tab-size: 4; scrollbar-width: none; }
+.md .code-block pre::-webkit-scrollbar { display: none; }
 .md .code-block pre code { background: none; padding: 0; font-size: 0.84em; line-height: 1.55; white-space: pre; }
 .md .shiki span { color: var(--shiki-light); }
 @media (prefers-color-scheme: dark) { .md .shiki span { color: var(--shiki-dark); } }
 :root[data-theme='dark'] .md .shiki span { color: var(--shiki-dark); }
 :root[data-theme='light'] .md .shiki span { color: var(--shiki-light); }
 
-/* Math */
-.md .math-block { margin: 0.5em 0 1em; padding: var(--s2) var(--s3); overflow-x: auto; overflow-y: hidden; border-radius: var(--r-group); background: var(--code-bg); text-align: center; }
-.md .math-block .katex-display { margin: 0; }
-.md .katex { font-size: 1.08em; }
+/* Math. Inline: sits on the text baseline at body size. Display: centred when it fits, scrolls from the
+   left when it does not (flex + auto margins avoid the clipped-left-edge of text-align:center). */
+.md .katex { font-size: 1.06em; color: inherit; text-indent: 0; }
+.md .katex-html { white-space: nowrap; }
+.md .math-block { display: flex; margin: 0.5em 0 1em; padding: var(--s2) var(--s4); overflow-x: auto; overflow-y: hidden; border-radius: var(--r-group); background: var(--code-bg); border: var(--hair) solid var(--hairline); scrollbar-width: none; }
+.md .math-block::-webkit-scrollbar { display: none; }
+.md .math-block .katex-display { flex: none; margin: 0 auto; padding: 0.3em 0; }
+.md .math-block .katex-display > .katex { font-size: 1.2em; }
 .md .math-pending { opacity: 0.7; }
 
 /* Links render as buttons (never navigations). */
@@ -86,6 +105,9 @@
 .md .md-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .md .md-image { color: var(--text-2); font-style: italic; }
 
+/* Streaming: each new block eases in once (elements are keyed, so a block does not replay when it freezes). */
+.md.streaming > .md-block { animation: reveal var(--dur-2) var(--ease) both; }
+
 /* Live caret: ember, at the end of the last block while streaming. */
 .md.streaming > .md-block:last-child > :last-child:not(.code-block):not(.math-block):not(table)::after,
 .md.streaming > .md-block:last-child > :is(ul, ol):last-child > li:last-child::after {
@@ -97,6 +119,7 @@
   vertical-align: -0.16em;
   border-radius: 2px;
   background: var(--ember);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ember) 70%, transparent);
   animation: caret 1.05s steps(2, jump-none) infinite;
 }
 .md.streaming > .md-block:last-child > :is(ul, ol):last-child::after { content: none; }

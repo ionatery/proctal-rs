@@ -21,6 +21,9 @@ pub struct Platform {
     pub appearance: Arc<dyn Appearance>,
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod common;
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

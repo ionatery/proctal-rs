@@ -17,3 +17,22 @@ it('streams the mock answer into the answer surface (heading, list, code, math)'
   expect(target.querySelector('.md a')).toBeNull();
   unmount(app);
 }, 15000);
+
+it('runs the practice flow in the overlay: question, submit, feedback, next, end', async () => {
+  const target = document.createElement('div');
+  document.body.append(target);
+  const app = mount(Overlay, { target });
+  await new Promise((r) => setTimeout(r, 100));
+  const btn = (label: string) => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  btn('Practice')!.click();
+  await expect.poll(() => target.querySelector('.practice-text p')?.textContent, { timeout: 4000 }).toContain('disagreed');
+  await expect.poll(() => btn('Submit answer') !== undefined, { timeout: 4000 }).toBe(true);
+  btn('Submit answer')!.click();
+  await expect.poll(() => target.querySelector('.feedback .scores li') !== null, { timeout: 4000 }).toBe(true);
+  expect(target.querySelector('h3.improve')).not.toBeNull();
+  btn('Next question')!.click();
+  await expect.poll(() => target.querySelector('.practice-text p')?.textContent, { timeout: 4000 }).toContain('URL shortener');
+  btn('End session')!.click();
+  await expect.poll(() => target.querySelector('.practice-text'), { timeout: 4000 }).toBeNull();
+  unmount(app);
+}, 20000);

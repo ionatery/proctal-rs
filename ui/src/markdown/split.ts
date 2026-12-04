@@ -11,7 +11,7 @@
  * Only newline-terminated lines are inspected; a partial last line is always tail,
  * so "1" -> "1." -> "1. item" cannot flip an earlier decision.
  */
-export interface SplitResult {
+interface SplitResult {
   /** Source of each closed block, in order. */
   closed: string[];
   /** Number of characters of the input covered by `closed` (offset where the tail starts). */

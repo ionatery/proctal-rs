@@ -2,7 +2,9 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "overlay",
   "description": "Overlay window: only the commands it calls.",
-  "windows": ["overlay"],
+  "windows": [
+    "overlay"
+  ],
   "permissions": [
     "allow-perform",
     "allow-subscribe-events",
@@ -11,6 +13,7 @@
     "allow-get-prefs",
     "allow-open-link",
     "allow-capture-screen",
+    "allow-add-image",
     "allow-set-editor-focus",
     "allow-hide-overlay",
     "allow-show-main-window",

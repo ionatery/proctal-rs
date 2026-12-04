@@ -98,6 +98,11 @@ accepts a string or an object in the Tauri 2.12 schema.
 
 ## Updater signing (minisign)
 
+TODO (Release): the updater is not wired yet. `tauri-plugin-updater` is not a dependency,
+`createUpdaterArtifacts` is `false`, and the `plugins.updater` pubkey and endpoint are
+placeholders. Nothing at runtime needs them. Before the first release: do the steps below, add
+the plugin to `src-tauri/Cargo.toml` and `lib.rs`, and set `createUpdaterArtifacts` to `true`.
+
 Auto-updates are signed with a minisign key. The updater requires signed versions
 (`plugins.updater.requireSignedVersion: true`).
 
