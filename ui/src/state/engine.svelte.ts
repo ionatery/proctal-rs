@@ -56,11 +56,11 @@ export class EngineStore {
           this.notice = null;
         } else if (a.answer_id === this.answerId) {
           if (a.kind === 'Delta') this.answer += a.text;
+          // A Done after Cancel is a normal end: the partial answer stays, no notice.
           else if (a.kind === 'Done') this.streaming = false;
           else {
             this.streaming = false;
-            // Stop is not a failure: the engine reports it as `Failed("Cancelled.")`.
-            if (a.message !== 'Cancelled.') this.notice = a.message;
+            this.notice = a.message;
           }
         }
         break;

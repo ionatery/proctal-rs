@@ -196,7 +196,8 @@ export async function perform(action: UserAction): Promise<void> {
     case 'Cancel':
       if (answerTimer) {
         cancelAnswer();
-        emit({ kind: 'Error', data: { kind: 'Cancelled' } });
+        // Like the engine: a cancelled answer ends with `Done`, keeping the partial text.
+        emit({ kind: 'Answer', data: { kind: 'Done', answer_id: answerId, usage: null, tier: null } });
         setPhase(levelTimer ? { kind: 'Listening' } : { kind: 'Idle' });
       }
       break;

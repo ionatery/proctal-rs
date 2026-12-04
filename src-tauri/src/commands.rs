@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
+use proctal_core::import::{guess_kind, MAX_DOC_BYTES};
 use proctal_core::providers::{API_KEY_ACCOUNT, TRANSCRIBE_KEY_ACCOUNT};
+use proctal_core::store::sanitize_prefs;
 use proctal_core::{
     AppPreferences, AudioDevice, ContextDocument, DocKind, EngineEvent, HistoryEntry, Levels,
     Permission, PermissionStatus, ProctalError, SessionPhase, Speaker, UserAction,
@@ -13,13 +15,12 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
-use crate::state::{sanitize_prefs, AppState};
+use crate::state::AppState;
 use crate::{hotkeys, security, shell};
 
 type S<'a> = State<'a, Arc<AppState>>;
 type Res<T> = Result<T, String>;
 
-const MAX_DOC_BYTES: usize = 10 * 1024 * 1024;
 /// Pasted or dropped images: same cap as the engine's own input limit.
 const MAX_IMAGE_BYTES: usize = 25 * 1024 * 1024;
 
@@ -207,18 +208,6 @@ pub fn list_documents(state: S<'_>) -> Res<Vec<ContextDocument>> {
     state.list_documents().map_err(msg)
 }
 
-/// Resume / CV -> Resume; job / JD / description -> JobDescription; anything else Notes.
-fn guess_kind(name: &str) -> DocKind {
-    let n = name.to_lowercase();
-    if n.contains("resume") || n.contains("résumé") || n.contains("cv") {
-        DocKind::Resume
-    } else if n.contains("job") || n.contains("jd") || n.contains("description") {
-        DocKind::JobDescription
-    } else {
-        DocKind::Notes
-    }
-}
-
 /// Raw request body = file bytes; the percent-encoded name travels in `x-doc-name`.
 #[tauri::command]
 pub async fn import_document(state: S<'_>, request: Request<'_>) -> Res<ContextDocument> {
@@ -254,17 +243,13 @@ pub struct DocInput {
 
 #[tauri::command(async)]
 pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
-    let (id, imported_at) = if doc.id.trim().is_empty() {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0));
-        (Uuid::new_v4(), now)
-    } else {
-        (Uuid::parse_str(doc.id.trim()).map_err(msg)?, doc.imported_at)
-    };
-    let out = ContextDocument { id, title: doc.title, kind: doc.kind, text: doc.text, imported_at };
-    let saved = out.clone();
-    state.with_documents(|store| Ok((store.upsert(saved)?, ()))).map_err(msg)?;
+    let id = if doc.id.trim().is_empty() { None } else { Some(Uuid::parse_str(doc.id.trim()).map_err(msg)?) };
+    let out = state
+        .with_documents(|store| {
+            let (out, docs) = store.save_input(id, doc.title, doc.kind, doc.text, doc.imported_at)?;
+            Ok((docs, out))
+        })
+        .map_err(msg)?;
     Ok(out)
 }
 
@@ -276,24 +261,9 @@ pub fn delete_document(state: S<'_>, id: String) -> Res<()> {
 
 // ---- History ----
 
-fn matches(e: &HistoryEntry, q: &str) -> bool {
-    let has = |s: &str| s.to_lowercase().contains(q);
-    has(&e.question)
-        || has(&e.answer)
-        || e.feedback.as_ref().is_some_and(|f| {
-            has(&f.model_answer)
-                || f.worked.iter().chain(&f.improve).any(|s| has(s))
-                || f.scores.iter().any(|s| has(&s.criterion) || has(&s.note))
-        })
-}
-
 #[tauri::command(async)]
 pub fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<HistoryEntry>> {
-    let all = state.history.list(0, usize::MAX).map_err(msg)?;
-    match query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()) {
-        Some(q) => Ok(all.into_iter().filter(|e| matches(e, &q)).collect()),
-        None => Ok(all),
-    }
+    state.history.search(query.as_deref().unwrap_or(""), 0, usize::MAX).map_err(msg)
 }
 
 #[tauri::command(async)]

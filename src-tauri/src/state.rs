@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use proctal_core::engine::Engine;
 use proctal_core::providers::DefaultProviderFactory;
-use proctal_core::store::{DocumentsStore, HistoryStore, PrefsStore};
+use proctal_core::store::{sanitize_prefs, DocumentsStore, HistoryStore, PrefsStore};
 use proctal_core::{
     AppPreferences, ContextDocument, EngineDeps, ProctalError, ProviderFactory, UserAction,
 };
@@ -104,18 +104,4 @@ impl AppState {
     pub fn reduce_transparency(&self) -> bool {
         self.platform.appearance.reduce_transparency()
     }
-}
-
-/// Validates and normalises preferences coming from the UI.
-pub fn sanitize_prefs(mut p: AppPreferences) -> Result<AppPreferences, ProctalError> {
-    p.answer_font_px = p.answer_font_px.clamp(13, 24);
-    for field in [&mut p.endpoint, &mut p.transcribe_endpoint] {
-        let trimmed = field.trim().to_owned();
-        if !trimmed.is_empty() {
-            proctal_core::endpoint::validate_endpoint(&trimmed)
-                .map_err(|e| ProctalError::InvalidEndpoint(e.to_string()))?;
-        }
-        *field = trimmed;
-    }
-    Ok(p)
 }
