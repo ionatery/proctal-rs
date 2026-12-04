@@ -67,15 +67,25 @@ impl Actor {
         true
     }
 
-    pub(super) fn on_speaker_ended(&mut self, gen: u64, speaker: Speaker, error: Option<ProctalError>) {
-        let Some(s) = self.listen.as_mut().filter(|s| s.gen == gen) else { return };
+    pub(super) fn on_speaker_ended(
+        &mut self,
+        gen: u64,
+        speaker: Speaker,
+        error: Option<ProctalError>,
+    ) {
+        let Some(s) = self.listen.as_mut().filter(|s| s.gen == gen) else {
+            return;
+        };
         s.live.remove(&speaker);
         let cancelled = s.cancel.is_cancelled();
         let purpose = s.purpose;
         let none_left = s.live.is_empty();
         if cancelled {
             if none_left && purpose == Purpose::Practice {
-                let flushing = self.practice.as_ref().is_some_and(|p| p.flush_deadline.is_some());
+                let flushing = self
+                    .practice
+                    .as_ref()
+                    .is_some_and(|p| p.flush_deadline.is_some());
                 if flushing {
                     self.begin_scoring();
                 }
@@ -133,7 +143,10 @@ impl Actor {
         match &event {
             TranscriptionEvent::Reconnecting { attempt } => {
                 tracing::info!(attempt, ?speaker, "transcription reconnecting");
-                self.emit(EngineEvent::Reconnecting { speaker, attempt: *attempt });
+                self.emit(EngineEvent::Reconnecting {
+                    speaker,
+                    attempt: *attempt,
+                });
                 return;
             }
             TranscriptionEvent::Error(e) => {
@@ -149,9 +162,25 @@ impl Actor {
             }
             _ => {}
         }
-        let Some(turn) = self.buffer.accept(speaker, &event, wall_ms()) else { return };
+        let prefs = self.prefs();
+        // Dictated maths becomes LaTeX in final text only; partials keep the raw words.
+        let event = match event {
+            TranscriptionEvent::Final { item_id, text } if prefs.spoken_math => {
+                TranscriptionEvent::Final {
+                    item_id,
+                    text: crate::transcript::math::normalise(&text),
+                }
+            }
+            other => other,
+        };
+        let Some(turn) = self
+            .buffer
+            .accept(speaker, &event, wall_ms(), &prefs.language)
+        else {
+            return;
+        };
         let in_practice = self.practice.is_some();
-        if in_practice || self.prefs().show_captions {
+        if in_practice || prefs.show_captions {
             self.emit(EngineEvent::Caption(turn.clone()));
         }
         match (&mut self.practice, speaker) {
@@ -179,7 +208,10 @@ impl Actor {
             let auto = self.prefs().auto_answer;
             if auto
                 && self.answer.is_none()
-                && self.listen.as_ref().is_some_and(|s| s.purpose == Purpose::Live && s.ready)
+                && self
+                    .listen
+                    .as_ref()
+                    .is_some_and(|s| s.purpose == Purpose::Live && s.ready)
                 && QuestionAssembler::looks_like_question(&q)
             {
                 self.start_answer(q, false);
@@ -209,7 +241,11 @@ async fn run_speaker(
     let stream = match opened {
         Ok(s) => s,
         Err(e) => {
-            let _ = tx.send(Msg::SpeakerEnded { gen, speaker, error: Some(e) });
+            let _ = tx.send(Msg::SpeakerEnded {
+                gen,
+                speaker,
+                error: Some(e),
+            });
             return;
         }
     };
@@ -218,7 +254,11 @@ async fn run_speaker(
     let mut silent = 0u32;
     let tapped = stream
         .map(move |f: AudioFrame| {
-            let _ = tap_tx.send(Msg::Level { gen, speaker, rms: f.rms });
+            let _ = tap_tx.send(Msg::Level {
+                gen,
+                speaker,
+                rms: f.rms,
+            });
             if speaker == Speaker::Interviewer {
                 if f.rms < SILENCE_RMS {
                     silent += 1;
@@ -234,9 +274,20 @@ async fn run_speaker(
         .boxed();
     let mut events = provider.run(speaker, hints, tapped, cancel.clone());
     while let Some(event) = events.next().await {
-        if tx.send(Msg::Transcript { gen, speaker, event }).is_err() {
+        if tx
+            .send(Msg::Transcript {
+                gen,
+                speaker,
+                event,
+            })
+            .is_err()
+        {
             return;
         }
     }
-    let _ = tx.send(Msg::SpeakerEnded { gen, speaker, error: None });
+    let _ = tx.send(Msg::SpeakerEnded {
+        gen,
+        speaker,
+        error: None,
+    });
 }

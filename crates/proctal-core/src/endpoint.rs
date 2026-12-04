@@ -14,7 +14,9 @@ pub enum EndpointError {
     NotHttps,
     #[error("the endpoint must not contain a username, password or custom port")]
     Credentials,
-    #[error("only *.openai.azure.com, *.services.ai.azure.com and api.openai.com endpoints are allowed")]
+    #[error(
+        "only *.openai.azure.com, *.services.ai.azure.com and api.openai.com endpoints are allowed"
+    )]
     HostNotAllowed,
 }
 
@@ -26,7 +28,8 @@ impl From<EndpointError> for ProctalError {
 
 fn host_allowed(host: &str) -> bool {
     fn subdomain_of(host: &str, suffix: &str) -> bool {
-        host.strip_suffix(suffix).is_some_and(|label| !label.is_empty())
+        host.strip_suffix(suffix)
+            .is_some_and(|label| !label.is_empty())
     }
     host == "api.openai.com"
         || subdomain_of(host, ".openai.azure.com")
@@ -67,13 +70,22 @@ mod tests {
 
     #[test]
     fn accepts_allowed_hosts() {
-        assert_eq!(ok("https://my-res.openai.azure.com"), "https://my-res.openai.azure.com/");
-        assert_eq!(ok("https://api.openai.com/v1/"), "https://api.openai.com/v1");
+        assert_eq!(
+            ok("https://my-res.openai.azure.com"),
+            "https://my-res.openai.azure.com/"
+        );
+        assert_eq!(
+            ok("https://api.openai.com/v1/"),
+            "https://api.openai.com/v1"
+        );
         assert_eq!(
             ok("https://x.services.ai.azure.com/openai/v1"),
             "https://x.services.ai.azure.com/openai/v1"
         );
-        assert_eq!(ok("  HTTPS://My-Res.OpenAI.Azure.com/  "), "https://my-res.openai.azure.com/");
+        assert_eq!(
+            ok("  HTTPS://My-Res.OpenAI.Azure.com/  "),
+            "https://my-res.openai.azure.com/"
+        );
     }
 
     #[test]
@@ -86,9 +98,18 @@ mod tests {
 
     #[test]
     fn rejects_http_and_other_schemes() {
-        assert_eq!(validate_endpoint("http://a.openai.azure.com"), Err(EndpointError::NotHttps));
-        assert_eq!(validate_endpoint("wss://a.openai.azure.com"), Err(EndpointError::NotHttps));
-        assert_eq!(validate_endpoint("ftp://api.openai.com"), Err(EndpointError::NotHttps));
+        assert_eq!(
+            validate_endpoint("http://a.openai.azure.com"),
+            Err(EndpointError::NotHttps)
+        );
+        assert_eq!(
+            validate_endpoint("wss://a.openai.azure.com"),
+            Err(EndpointError::NotHttps)
+        );
+        assert_eq!(
+            validate_endpoint("ftp://api.openai.com"),
+            Err(EndpointError::NotHttps)
+        );
     }
 
     #[test]
@@ -120,7 +141,10 @@ mod tests {
             validate_endpoint("https://user:pw@api.openai.com"),
             Err(EndpointError::Credentials)
         );
-        assert_eq!(validate_endpoint("https://api.openai.com:8443"), Err(EndpointError::Credentials));
+        assert_eq!(
+            validate_endpoint("https://api.openai.com:8443"),
+            Err(EndpointError::Credentials)
+        );
         // The default port is dropped by the URL parser, so it is accepted.
         assert_eq!(ok("https://api.openai.com:443"), "https://api.openai.com/");
     }

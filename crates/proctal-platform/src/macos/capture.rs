@@ -20,7 +20,9 @@ fn err(m: impl std::fmt::Display) -> ProctalError {
 }
 
 async fn grab() -> Result<Attachment> {
-    let content = sc::ShareableContent::current().await.map_err(|e| err(format!("{e:?}")))?;
+    let content = sc::ShareableContent::current()
+        .await
+        .map_err(|e| err(format!("{e:?}")))?;
     let displays = content.displays();
     let pointer = ffi::pointer_location();
 
@@ -57,7 +59,9 @@ async fn grab() -> Result<Attachment> {
     cfg.set_pixel_format(cv::PixelFormat::_32_BGRA);
     cfg.set_shows_cursor(false);
 
-    let image = sc::ScreenshotManager::capture_image(&filter, &cfg).await.map_err(|e| err(format!("{e:?}")))?;
+    let image = sc::ScreenshotManager::capture_image(&filter, &cfg)
+        .await
+        .map_err(|e| err(format!("{e:?}")))?;
     let (w, h) = (image.width(), image.height());
     let raw = ffi::copy_image_pixels(&image).ok_or_else(|| err("could not read image pixels"))?;
     if w == 0 || h == 0 || w > usize::from(u16::MAX) || h > usize::from(u16::MAX) {
@@ -79,7 +83,12 @@ async fn grab() -> Result<Attachment> {
     jpeg_encoder::Encoder::new(&mut out, JPEG_QUALITY)
         .encode(&rgb, w as u16, h as u16, jpeg_encoder::ColorType::Rgb)
         .map_err(err)?;
-    Ok(Attachment { id: Uuid::new_v4(), jpeg: Bytes::from(out), width: w as u32, height: h as u32 })
+    Ok(Attachment {
+        id: Uuid::new_v4(),
+        jpeg: Bytes::from(out),
+        width: w as u32,
+        height: h as u32,
+    })
 }
 
 #[async_trait]

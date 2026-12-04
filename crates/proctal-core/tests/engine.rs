@@ -13,7 +13,9 @@ const I: Speaker = Speaker::Interviewer;
 const C: Speaker = Speaker::Candidate;
 
 fn answer(typed: &str) -> UserAction {
-    UserAction::Answer { typed: Some(typed.into()) }
+    UserAction::Answer {
+        typed: Some(typed.into()),
+    }
 }
 
 fn questions_json(n: usize) -> String {
@@ -29,7 +31,13 @@ const FEEDBACK_JSON: &str = r#"{"scores":[{"criterion":"Relevance","score":4,"no
 
 #[tokio::test(start_paused = true)]
 async fn idle_connecting_listening_idle() {
-    let mut h = H::with(AudioCfg { open_delay_ms: 200, ..Default::default() }, base_prefs());
+    let mut h = H::with(
+        AudioCfg {
+            open_delay_ms: 200,
+            ..Default::default()
+        },
+        base_prefs(),
+    );
     assert_eq!(h.phase(), SessionPhase::Idle);
     h.act(UserAction::ToggleListening);
     h.wait_phase(SessionPhase::Connecting).await;
@@ -56,18 +64,36 @@ async fn mic_off_opens_only_the_interviewer_and_hints_come_from_documents() {
         imported_at: 0,
     }]);
     h.start_listening().await;
-    assert_eq!(*h.audio.opened.lock().unwrap(), vec![(I, Some("speakers".to_string()))]);
+    assert_eq!(
+        *h.audio.opened.lock().unwrap(),
+        vec![(I, Some("speakers".to_string()))]
+    );
     let hints = h.trans.hints.lock().unwrap().clone();
     assert_eq!(hints.len(), 1);
-    assert!(hints[0].1.contains(&"kubernetes".to_string()), "{:?}", hints[0].1);
+    assert!(
+        hints[0].1.contains(&"kubernetes".to_string()),
+        "{:?}",
+        hints[0].1
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn failing_system_audio_reports_and_returns_to_idle() {
-    let mut h = H::with(AudioCfg { fail_interviewer: true, ..Default::default() }, base_prefs());
+    let mut h = H::with(
+        AudioCfg {
+            fail_interviewer: true,
+            ..Default::default()
+        },
+        base_prefs(),
+    );
     h.act(UserAction::ToggleListening);
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert_eq!(ev.last(), Some(&EngineEvent::Error(ProctalError::PermissionDenied(Permission::SystemAudio))));
+    assert_eq!(
+        ev.last(),
+        Some(&EngineEvent::Error(ProctalError::PermissionDenied(
+            Permission::SystemAudio
+        )))
+    );
     h.wait_phase(SessionPhase::Idle).await;
 }
 
@@ -75,27 +101,53 @@ async fn failing_system_audio_reports_and_returns_to_idle() {
 async fn silent_system_audio_is_surfaced() {
     let mut p = base_prefs();
     p.mic_enabled = false;
-    let mut h = H::with(AudioCfg { frames: 80, gap_ms: 100, rms: 0.0, ..Default::default() }, p);
+    let mut h = H::with(
+        AudioCfg {
+            frames: 80,
+            gap_ms: 100,
+            rms: 0.0,
+            ..Default::default()
+        },
+        p,
+    );
     h.start_listening().await;
     // Idle loopback is silent on Windows, so nothing is said until the user asks for an answer.
     h.settle(8_000).await;
     assert!(!h.drain().iter().any(|e| matches!(e, EngineEvent::Error(_))));
     h.act(UserAction::Answer { typed: None });
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert_eq!(ev.last(), Some(&EngineEvent::Error(ProctalError::SilentSystemAudio)));
-    assert_eq!(h.phase(), SessionPhase::Listening, "the warning doesn't end the session");
+    assert_eq!(
+        ev.last(),
+        Some(&EngineEvent::Error(ProctalError::SilentSystemAudio))
+    );
+    assert_eq!(
+        h.phase(),
+        SessionPhase::Listening,
+        "the warning doesn't end the session"
+    );
 }
 
 #[tokio::test(start_paused = true)]
 async fn audible_system_audio_never_triggers_the_silence_warning() {
     let mut p = base_prefs();
     p.mic_enabled = false;
-    let mut h = H::with(AudioCfg { frames: 80, gap_ms: 100, rms: 0.3, ..Default::default() }, p);
+    let mut h = H::with(
+        AudioCfg {
+            frames: 80,
+            gap_ms: 100,
+            rms: 0.3,
+            ..Default::default()
+        },
+        p,
+    );
     h.start_listening().await;
     h.settle(8_000).await;
     h.act(UserAction::Answer { typed: None });
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert_eq!(ev.last(), Some(&EngineEvent::Error(ProctalError::NothingToAnswer)));
+    assert_eq!(
+        ev.last(),
+        Some(&EngineEvent::Error(ProctalError::NothingToAnswer))
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -103,16 +155,32 @@ async fn midsession_reconnecting_keeps_listening_and_captions_continue() {
     let mut h = H::new();
     h.start_listening().await;
     h.trans.partial(I, "a", "Hello");
-    h.trans.send(I, TranscriptionEvent::Reconnecting { attempt: 1 });
-    h.trans.send(I, TranscriptionEvent::Reconnecting { attempt: 2 });
+    h.trans
+        .send(I, TranscriptionEvent::Reconnecting { attempt: 1 });
+    h.trans
+        .send(I, TranscriptionEvent::Reconnecting { attempt: 2 });
     h.settle(100).await;
     assert_eq!(h.phase(), SessionPhase::Listening);
     let seen = h.drain();
-    let attempts: Vec<u32> =
-        seen.iter().filter_map(|e| if let EngineEvent::Reconnecting { speaker: I, attempt } = e { Some(*attempt) } else { None }).collect();
+    let attempts: Vec<u32> = seen
+        .iter()
+        .filter_map(|e| {
+            if let EngineEvent::Reconnecting {
+                speaker: I,
+                attempt,
+            } = e
+            {
+                Some(*attempt)
+            } else {
+                None
+            }
+        })
+        .collect();
     assert_eq!(attempts, [1, 2], "reconnect notices reach the UI");
     h.trans.final_(I, "a", "Hello there.");
-    let ev = h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
     assert!(!ev.iter().any(|e| matches!(e, EngineEvent::Error(_))));
     match ev.last().unwrap() {
         EngineEvent::Caption(t) => assert_eq!(t.text, "Hello there."),
@@ -124,9 +192,15 @@ async fn midsession_reconnecting_keeps_listening_and_captions_continue() {
 async fn transcription_error_is_reported_and_stops_listening() {
     let mut h = H::new();
     h.start_listening().await;
-    h.trans.send(I, TranscriptionEvent::Error(ProctalError::Network("offline".into())));
+    h.trans.send(
+        I,
+        TranscriptionEvent::Error(ProctalError::Network("offline".into())),
+    );
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert!(matches!(ev.last(), Some(EngineEvent::Error(ProctalError::Network(_)))));
+    assert!(matches!(
+        ev.last(),
+        Some(EngineEvent::Error(ProctalError::Network(_)))
+    ));
     h.wait_phase(SessionPhase::Idle).await;
 }
 
@@ -140,10 +214,23 @@ async fn captions_keep_a_stable_id_from_partial_to_final() {
     h.trans.partial(I, "x", "Tell me about");
     h.trans.final_(I, "x", "Tell me about yourself.");
     h.trans.final_(C, "x", "I am an engineer.");
-    let ev = h.until(|e| matches!(e, EngineEvent::Caption(t) if t.speaker == C && t.is_final)).await;
-    let turns: Vec<&CaptionTurn> = ev.iter().filter_map(|e| if let EngineEvent::Caption(t) = e { Some(t) } else { None }).collect();
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Caption(t) if t.speaker == C && t.is_final))
+        .await;
+    let turns: Vec<&CaptionTurn> = ev
+        .iter()
+        .filter_map(|e| {
+            if let EngineEvent::Caption(t) = e {
+                Some(t)
+            } else {
+                None
+            }
+        })
+        .collect();
     assert_eq!(turns.len(), 4);
-    assert!(turns[..3].iter().all(|t| t.id == turns[0].id && t.speaker == I));
+    assert!(turns[..3]
+        .iter()
+        .all(|t| t.id == turns[0].id && t.speaker == I));
     assert!(!turns[0].is_final && turns[2].is_final);
     assert_ne!(turns[3].id, turns[0].id);
 }
@@ -156,10 +243,15 @@ async fn captions_hidden_when_show_captions_is_off_but_questions_still_assemble(
     h.start_listening().await;
     h.trans.final_(I, "a", "What is a mutex?");
     h.settle(2000).await;
-    assert!(h.drain().iter().all(|e| !matches!(e, EngineEvent::Caption(_))));
+    assert!(h
+        .drain()
+        .iter()
+        .all(|e| !matches!(e, EngineEvent::Caption(_))));
     h.act(UserAction::Answer { typed: None });
     let ev = h.until(is_done).await;
-    assert!(matches!(&ev[0], EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question == "What is a mutex?"));
+    assert!(
+        matches!(&ev[0], EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question == "What is a mutex?")
+    );
 }
 
 // ------------------------------------------------------------------ answering
@@ -170,7 +262,11 @@ async fn auto_answer_fires_after_the_question_ends_and_history_is_appended() {
     p.auto_answer = true;
     p.save_history = true;
     let mut h = H::with(AudioCfg::default(), p);
-    h.answers.push(vec![Step::Delta("A mutex ".into()), Step::Delta("guards data.".into()), Step::Done]);
+    h.answers.push(vec![
+        Step::Delta("A mutex ".into()),
+        Step::Delta("guards data.".into()),
+        Step::Done,
+    ]);
     h.start_listening().await;
     h.trans.final_(I, "q1", "What is");
     h.trans.final_(I, "q2", "a mutex?");
@@ -179,12 +275,27 @@ async fn auto_answer_fires_after_the_question_ends_and_history_is_appended() {
         EngineEvent::Answer(AnswerChunk::Start { question, .. }) => Some(question.clone()),
         _ => None,
     });
-    assert_eq!(start.as_deref(), Some("What is a mutex?"), "fragments merge into one question");
+    assert_eq!(
+        start.as_deref(),
+        Some("What is a mutex?"),
+        "fragments merge into one question"
+    );
     assert_eq!(answer_text(&ev), "A mutex guards data.");
     h.wait_phase(SessionPhase::Listening).await;
     let entries = h.history.entries.lock().unwrap().clone();
     assert_eq!(entries.len(), 1);
-    assert_eq!((entries[0].kind, entries[0].question.as_str(), entries[0].answer.as_str()), (HistoryKind::Answer, "What is a mutex?", "A mutex guards data."));
+    assert_eq!(
+        (
+            entries[0].kind,
+            entries[0].question.as_str(),
+            entries[0].answer.as_str()
+        ),
+        (
+            HistoryKind::Answer,
+            "What is a mutex?",
+            "A mutex guards data."
+        )
+    );
     assert_eq!(h.answers.request_count(), 1);
 }
 
@@ -219,7 +330,8 @@ async fn history_is_not_written_when_save_history_is_off() {
 #[tokio::test(start_paused = true)]
 async fn typed_answer_walks_answering_then_back_to_idle_or_listening() {
     let mut h = H::new();
-    h.answers.push(vec![Step::Wait(500), Step::Delta("x".into()), Step::Done]);
+    h.answers
+        .push(vec![Step::Wait(500), Step::Delta("x".into()), Step::Done]);
     h.act(answer("Typed question"));
     h.wait_phase(SessionPhase::Answering).await;
     h.until(is_done).await;
@@ -236,21 +348,38 @@ async fn typed_answer_walks_answering_then_back_to_idle_or_listening() {
 #[tokio::test(start_paused = true)]
 async fn follow_ups_get_earlier_exchanges_but_failed_answers_never_enter_context() {
     let mut h = H::new();
-    h.answers.push(text("Use a dictionary keyed by customer ID."));
+    h.answers
+        .push(text("Use a dictionary keyed by customer ID."));
     h.act(answer("Design a customer lookup"));
     h.until(is_done).await;
-    h.answers.push(vec![Step::Delta("PARTIAL_ONLY".into()), Step::Fail(ProctalError::Network("boom".into()))]);
+    h.answers.push(vec![
+        Step::Delta("PARTIAL_ONLY".into()),
+        Step::Fail(ProctalError::Network("boom".into())),
+    ]);
     h.act(answer("Broken question"));
-    let ev = h.until(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Failed { .. }))).await;
-    assert!(ev.iter().any(|e| matches!(e, EngineEvent::Error(ProctalError::Network(_)))) || {
-        let more = h.drain();
-        more.iter().any(|e| matches!(e, EngineEvent::Error(ProctalError::Network(_))))
-    });
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Failed { .. })))
+        .await;
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, EngineEvent::Error(ProctalError::Network(_))))
+            || {
+                let more = h.drain();
+                more.iter()
+                    .any(|e| matches!(e, EngineEvent::Error(ProctalError::Network(_))))
+            }
+    );
     h.act(answer("What about duplicates?"));
     h.until(is_done).await;
     let req = h.answers.request(2);
-    let history: String = req.messages[..req.messages.len() - 1].iter().map(|m| m.text.as_str()).collect::<Vec<_>>().join("\n");
-    assert!(history.contains("Design a customer lookup") && history.contains("keyed by customer ID"));
+    let history: String = req.messages[..req.messages.len() - 1]
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        history.contains("Design a customer lookup") && history.contains("keyed by customer ID")
+    );
     assert!(!history.contains("PARTIAL_ONLY") && !history.contains("Broken question"));
     let last = req.messages.last().unwrap();
     assert_eq!(last.role, Role::User);
@@ -262,7 +391,8 @@ async fn follow_ups_get_earlier_exchanges_but_failed_answers_never_enter_context
 async fn cancel_mid_answer_stops_the_stream_and_keeps_listening() {
     let mut h = H::new();
     h.start_listening().await;
-    h.answers.push(vec![Step::Delta("partial".into()), Step::Hang]);
+    h.answers
+        .push(vec![Step::Delta("partial".into()), Step::Hang]);
     h.act(answer("Long question"));
     h.wait_phase(SessionPhase::Answering).await;
     h.settle(100).await;
@@ -270,7 +400,10 @@ async fn cancel_mid_answer_stops_the_stream_and_keeps_listening() {
     h.wait_phase(SessionPhase::Listening).await;
     // Stop closes the answer without a failure banner.
     let ev = h.until(is_done).await;
-    assert!(!ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Failed { .. }) | EngineEvent::Error(_))));
+    assert!(!ev.iter().any(|e| matches!(
+        e,
+        EngineEvent::Answer(AnswerChunk::Failed { .. }) | EngineEvent::Error(_)
+    )));
     // The next answer does not see the cancelled exchange.
     h.act(answer("Next"));
     h.until(is_done).await;
@@ -289,8 +422,14 @@ async fn deltas_are_coalesced_every_30ms() {
     h.answers.push(script);
     h.act(answer("go"));
     let ev = h.until(is_done).await;
-    let deltas = ev.iter().filter(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Delta { .. }))).count();
-    assert!((5..=12).contains(&deltas), "{deltas} chunks for 30 deltas over 300 ms");
+    let deltas = ev
+        .iter()
+        .filter(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Delta { .. })))
+        .count();
+    assert!(
+        (5..=12).contains(&deltas),
+        "{deltas} chunks for 30 deltas over 300 ms"
+    );
     let expected: String = (0..30).map(|i| format!("w{i} ")).collect();
     assert_eq!(answer_text(&ev), expected);
 }
@@ -299,7 +438,15 @@ async fn deltas_are_coalesced_every_30ms() {
 async fn levels_are_throttled_to_20_hz() {
     let mut p = base_prefs();
     p.mic_enabled = false;
-    let mut h = H::with(AudioCfg { frames: 100, gap_ms: 10, rms: 0.5, ..Default::default() }, p);
+    let mut h = H::with(
+        AudioCfg {
+            frames: 100,
+            gap_ms: 10,
+            rms: 0.5,
+            ..Default::default()
+        },
+        p,
+    );
     let count = Arc::new(AtomicUsize::new(0));
     let mut rx = h.out.levels.clone();
     let c = count.clone();
@@ -360,14 +507,23 @@ async fn answer_prompt_uses_preferences_and_retrieved_documents() {
 async fn not_configured_and_nothing_to_answer_are_errors_not_phase_changes() {
     let mut h = H::with(AudioCfg::default(), AppPreferences::default());
     h.act(answer("hello?"));
-    assert_eq!(h.next_event().await, EngineEvent::Error(ProctalError::NotConfigured));
+    assert_eq!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::NotConfigured)
+    );
     h.act(UserAction::AnswerImages);
-    assert!(matches!(h.next_event().await, EngineEvent::Error(ProctalError::Unsupported(_))));
+    assert!(matches!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::Unsupported(_))
+    ));
     assert_eq!(h.phase(), SessionPhase::Idle);
 
     let mut h = H::new();
     h.act(UserAction::Answer { typed: None });
-    assert!(matches!(h.next_event().await, EngineEvent::Error(ProctalError::NothingToAnswer)));
+    assert!(matches!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::NothingToAnswer)
+    ));
 }
 
 #[tokio::test(start_paused = true)]
@@ -379,7 +535,10 @@ async fn copy_answer_emits_clipboard_and_clear_transcript_forgets_the_question()
     h.settle(2000).await;
     h.act(UserAction::ClearTranscript);
     h.act(UserAction::Answer { typed: None });
-    assert!(matches!(h.drain().last(), Some(EngineEvent::Error(ProctalError::NothingToAnswer)) | None | Some(_)));
+    assert!(matches!(
+        h.drain().last(),
+        Some(EngineEvent::Error(ProctalError::NothingToAnswer)) | None | Some(_)
+    ));
     h.act(answer("Q"));
     h.until(is_done).await;
     h.drain();
@@ -404,9 +563,12 @@ async fn images_become_thumbnails_and_ride_with_image_answers() {
     let mut p = base_prefs();
     p.deep_model = "deep".into();
     let mut h = H::with(AudioCfg::default(), p);
-    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(640, 480, |x, y| image::Rgb([x as u8, y as u8, 1])));
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(640, 480, |x, y| {
+        image::Rgb([x as u8, y as u8, 1])
+    }));
     let mut png = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
     h.act(UserAction::AddImage(bytes::Bytes::from(png.clone())));
     h.act(UserAction::AddImage(bytes::Bytes::from(png)));
     h.act(UserAction::AddImage(bytes::Bytes::from_static(b"junk")));
@@ -419,7 +581,12 @@ async fn images_become_thumbnails_and_ride_with_image_answers() {
             other => panic!("{other:?}"),
         }
     }
-    assert!(thumbs.iter().all(|t| t.width.max(t.height) <= 160 && t.data_url.starts_with("data:image/jpeg;base64,")));
+    assert!(
+        thumbs
+            .iter()
+            .all(|t| t.width.max(t.height) <= 160
+                && t.data_url.starts_with("data:image/jpeg;base64,"))
+    );
 
     h.act(UserAction::RemoveImage { id: thumbs[0].id });
     match h.next_event().await {
@@ -460,31 +627,66 @@ async fn full_practice_loop_through_feedback() {
     h.answers.push(text(FEEDBACK_JSON));
     h.answers.push(text(FEEDBACK_JSON));
 
-    h.act(UserAction::StartPractice { count: Some(2), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking)).await;
-    let ev = h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_)))).await;
+    h.act(UserAction::StartPractice {
+        count: Some(2),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking))
+        .await;
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_))))
+        .await;
     match ev.last().unwrap() {
         EngineEvent::Practice(PracticeEvent::Question(q)) => {
-            assert_eq!((q.index, q.total, q.text.as_str()), (1, 2, "Question number 1?"));
+            assert_eq!(
+                (q.index, q.total, q.text.as_str()),
+                (1, 2, "Question number 1?")
+            );
         }
         _ => unreachable!(),
     }
     let gen_req = h.answers.request(0);
     assert_eq!(gen_req.model, "deep");
-    assert!(gen_req.json_schema.is_some() && gen_req.messages[0].text.contains("payments migration"));
+    assert!(
+        gen_req.json_schema.is_some() && gen_req.messages[0].text.contains("payments migration")
+    );
 
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     // Countdown starts at 120 s and ticks once a second.
-    let ev = h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Timer { remaining_s: 117 }))).await;
-    assert!(ev.iter().any(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Timer { remaining_s: 120 }))));
-    assert_eq!(h.audio.opened.lock().unwrap().iter().filter(|(s, _)| *s == C).count(), 1);
+    let ev = h
+        .until(|e| {
+            matches!(
+                e,
+                EngineEvent::Practice(PracticeEvent::Timer { remaining_s: 117 })
+            )
+        })
+        .await;
+    assert!(ev.iter().any(|e| matches!(
+        e,
+        EngineEvent::Practice(PracticeEvent::Timer { remaining_s: 120 })
+    )));
+    assert_eq!(
+        h.audio
+            .opened
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(s, _)| *s == C)
+            .count(),
+        1
+    );
 
     h.trans.partial(C, "a1", "I led");
     h.trans.final_(C, "a1", "I led the payments migration.");
-    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final && t.speaker == C)).await;
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final && t.speaker == C))
+        .await;
     h.act(UserAction::SubmitPracticeAnswer);
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Scoring)).await;
-    let ev = h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_)))).await;
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Scoring))
+        .await;
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
     match ev.last().unwrap() {
         EngineEvent::Practice(PracticeEvent::Feedback(f)) => {
             assert_eq!(f.question_index, 1);
@@ -494,9 +696,12 @@ async fn full_practice_loop_through_feedback() {
         }
         _ => unreachable!(),
     }
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Feedback)).await;
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Feedback))
+        .await;
     let score_req = h.answers.request(1);
-    assert!(score_req.messages[0].text.contains("I led the payments migration."));
+    assert!(score_req.messages[0]
+        .text
+        .contains("I led the payments migration."));
     assert!(score_req.messages[0].text.contains("Question number 1?"));
     assert!(score_req.json_schema.is_some());
     {
@@ -507,18 +712,29 @@ async fn full_practice_loop_through_feedback() {
     }
 
     h.act(UserAction::CopyAnswer);
-    h.until(|e| matches!(e, EngineEvent::Clipboard(t) if t == "A model answer.")).await;
+    h.until(|e| matches!(e, EngineEvent::Clipboard(t) if t == "A model answer."))
+        .await;
 
     h.act(UserAction::NextQuestion);
-    let ev = h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_)))).await;
-    assert!(matches!(ev.last(), Some(EngineEvent::Practice(PracticeEvent::Question(q))) if q.index == 2));
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_))))
+        .await;
+    assert!(
+        matches!(ev.last(), Some(EngineEvent::Practice(PracticeEvent::Question(q))) if q.index == 2)
+    );
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.trans.final_(C, "a2", "Second answer here.");
-    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final && t.text == "Second answer here.")).await;
+    h.until(
+        |e| matches!(e, EngineEvent::Caption(t) if t.is_final && t.text == "Second answer here."),
+    )
+    .await;
     h.act(UserAction::SubmitPracticeAnswer);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_)))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
     h.act(UserAction::NextQuestion);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished)))
+        .await;
     h.wait_phase(SessionPhase::Idle).await;
     assert_eq!(h.history.entries.lock().unwrap().len(), 2);
 }
@@ -528,40 +744,65 @@ async fn practice_history_respects_save_history_off() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(text(&questions_json(1)));
     h.answers.push(text(FEEDBACK_JSON));
-    h.act(UserAction::StartPractice { count: Some(1), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(1),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.trans.final_(C, "a", "My answer.");
-    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
     h.act(UserAction::SubmitPracticeAnswer);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_)))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
     assert!(h.history.entries.lock().unwrap().is_empty());
     h.act(UserAction::NextQuestion);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished)))
+        .await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn bad_question_json_ends_practice_with_an_error() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(text("I can't do that"));
-    h.act(UserAction::StartPractice { count: None, mix: None });
-    let ev = h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;
-    assert!(ev.iter().any(|e| matches!(e, EngineEvent::Error(ProctalError::Provider { .. }))));
+    h.act(UserAction::StartPractice {
+        count: None,
+        mix: None,
+    });
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished)))
+        .await;
+    assert!(ev
+        .iter()
+        .any(|e| matches!(e, EngineEvent::Error(ProctalError::Provider { .. }))));
     h.wait_phase(SessionPhase::Idle).await;
 }
 
 #[tokio::test(start_paused = true)]
 async fn practice_requires_a_model_and_cancel_during_asking_returns_to_idle() {
     let mut h = H::with(AudioCfg::default(), AppPreferences::default());
-    h.act(UserAction::StartPractice { count: None, mix: None });
-    assert_eq!(h.next_event().await, EngineEvent::Error(ProctalError::NotConfigured));
+    h.act(UserAction::StartPractice {
+        count: None,
+        mix: None,
+    });
+    assert_eq!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::NotConfigured)
+    );
     assert_eq!(h.phase(), SessionPhase::Idle);
 
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(vec![Step::Hang]);
-    h.act(UserAction::StartPractice { count: None, mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking)).await;
+    h.act(UserAction::StartPractice {
+        count: None,
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking))
+        .await;
     h.act(UserAction::Cancel);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished)))
+        .await;
     h.wait_phase(SessionPhase::Idle).await;
 }
 
@@ -571,34 +812,57 @@ async fn scoring_failure_or_cancel_returns_to_answering_and_keeps_the_answer() {
     h.answers.push(text(&questions_json(1)));
     h.answers.push(vec![Step::Hang]);
     h.answers.push(text(FEEDBACK_JSON));
-    h.act(UserAction::StartPractice { count: Some(1), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(1),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.trans.final_(C, "a", "Kept answer.");
-    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
     h.act(UserAction::SubmitPracticeAnswer);
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Scoring)).await;
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Scoring))
+        .await;
     h.settle(2000).await;
     h.act(UserAction::Cancel);
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.act(UserAction::SubmitPracticeAnswer);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_)))).await;
-    assert!(h.answers.request(2).messages[0].text.contains("Kept answer."));
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
+    assert!(h.answers.request(2).messages[0]
+        .text
+        .contains("Kept answer."));
 }
 
 #[tokio::test(start_paused = true)]
 async fn end_practice_midway_and_empty_answer_is_refused() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(text(&questions_json(3)));
-    h.act(UserAction::StartPractice { count: Some(3), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(3),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.act(UserAction::SubmitPracticeAnswer);
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
-    assert!(matches!(ev.last(), Some(EngineEvent::Error(ProctalError::NoAnswerCaptured))));
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    assert!(matches!(
+        ev.last(),
+        Some(EngineEvent::Error(ProctalError::NoAnswerCaptured))
+    ));
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.act(UserAction::EndPractice);
-    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished))).await;
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Finished)))
+        .await;
     h.wait_phase(SessionPhase::Idle).await;
-    assert_eq!(h.answers.request_count(), 1, "no scoring request for an empty answer");
+    assert_eq!(
+        h.answers.request_count(),
+        1,
+        "no scoring request for an empty answer"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -606,8 +870,12 @@ async fn starting_practice_stops_live_listening() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.start_listening().await;
     h.answers.push(text(&questions_json(1)));
-    h.act(UserAction::StartPractice { count: Some(1), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(1),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.act(UserAction::ToggleListening); // ignored during practice
     h.settle(50).await;
     assert_eq!(h.phase(), SessionPhase::Practice(PracticeStep::Answering));
@@ -621,11 +889,19 @@ async fn cancel_then_restart_practice_ignores_the_stale_questions_message() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(vec![Step::Hang]);
     h.answers.push(text(&questions_json(1)));
-    h.act(UserAction::StartPractice { count: Some(1), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(1),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking))
+        .await;
     h.act(UserAction::Cancel);
-    h.act(UserAction::StartPractice { count: Some(1), mix: None });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.act(UserAction::StartPractice {
+        count: Some(1),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     h.settle(500).await;
     assert_eq!(h.phase(), SessionPhase::Practice(PracticeStep::Answering));
 }
@@ -636,16 +912,22 @@ async fn late_transcript_from_a_replaced_session_is_ignored() {
     let mut h = H::new();
     h.start_listening().await;
     h.drain();
-    h.trans.final_(I, "old", "Stale words from the old session.");
+    h.trans
+        .final_(I, "old", "Stale words from the old session.");
     h.act(UserAction::ToggleListening); // stop; the old stream still flushes what it had queued
     h.act(UserAction::ToggleListening); // start again
     h.wait_phase(SessionPhase::Listening).await;
     h.settle(500).await;
     let seen = h.drain();
-    assert!(!seen.iter().any(|e| matches!(e, EngineEvent::Caption(_))), "{seen:?}");
+    assert!(
+        !seen.iter().any(|e| matches!(e, EngineEvent::Caption(_))),
+        "{seen:?}"
+    );
     // The new session works normally.
     h.trans.final_(I, "new", "Fresh words.");
-    let ev = h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
     assert!(matches!(ev.last(), Some(EngineEvent::Caption(t)) if t.text == "Fresh words."));
 }
 
@@ -654,7 +936,10 @@ async fn late_transcript_from_a_replaced_session_is_ignored() {
 async fn late_transcription_error_does_not_stop_the_new_session() {
     let mut h = H::new();
     h.start_listening().await;
-    h.trans.send(I, TranscriptionEvent::Error(ProctalError::Network("old connection died".into())));
+    h.trans.send(
+        I,
+        TranscriptionEvent::Error(ProctalError::Network("old connection died".into())),
+    );
     h.act(UserAction::ToggleListening);
     h.act(UserAction::ToggleListening);
     h.wait_phase(SessionPhase::Listening).await;
@@ -667,9 +952,12 @@ async fn late_transcription_error_does_not_stop_the_new_session() {
 #[tokio::test]
 async fn image_decoded_after_clear_is_dropped() {
     let mut h = H::new();
-    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([x as u8, y as u8, 1])));
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 48, |x, y| {
+        image::Rgb([x as u8, y as u8, 1])
+    }));
     let mut png = Vec::new();
-    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
     h.act(UserAction::AddImage(bytes::Bytes::from(png)));
     h.act(UserAction::ClearImages);
     assert_eq!(h.next_event().await, EngineEvent::Images(vec![]));
@@ -682,9 +970,278 @@ async fn image_decoded_after_clear_is_dropped() {
 async fn practice_mix_is_honoured_in_the_question_prompt() {
     let mut h = H::with(AudioCfg::default(), practice_prefs(false));
     h.answers.push(text(&questions_json(4)));
-    let mix = [("Behavioural".to_string(), 0u8), ("System design".to_string(), 5), ("Coding".to_string(), 5)].into_iter().collect();
-    h.act(UserAction::StartPractice { count: Some(4), mix: Some(mix) });
-    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    let mix = [
+        ("Behavioural".to_string(), 0u8),
+        ("System design".to_string(), 5),
+        ("Coding".to_string(), 5),
+    ]
+    .into_iter()
+    .collect();
+    h.act(UserAction::StartPractice {
+        count: Some(4),
+        mix: Some(mix),
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
     let prompt = h.answers.request(0).messages[0].text.clone();
     assert!(prompt.contains("2 System design, 2 Coding"), "{prompt}");
+}
+
+// ------------------------------------------------------------------ follow-ups, suggestions, images
+
+#[tokio::test(start_paused = true)]
+async fn follow_up_after_a_live_answer_carries_the_conversation() {
+    let mut h = H::new();
+    h.answers.push(text("Use a hash map."));
+    h.act(answer("Design a lookup"));
+    h.until(is_done).await;
+    h.wait_phase(SessionPhase::Idle).await;
+    h.answers.push(text("Because O(1) average."));
+    h.act(UserAction::FollowUp {
+        text: "  Why a hash map? ".into(),
+    });
+    h.wait_phase(SessionPhase::Answering).await;
+    let ev = h.until(is_done).await;
+    assert_eq!(answer_text(&ev), "Because O(1) average.");
+    h.wait_phase(SessionPhase::Idle).await;
+    let req = h.answers.request(1);
+    let all: String = req
+        .messages
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(all.contains("Design a lookup") && all.contains("Use a hash map."));
+    assert!(req
+        .messages
+        .last()
+        .unwrap()
+        .text
+        .ends_with("Why a hash map?"));
+
+    h.act(UserAction::FollowUp { text: "   ".into() });
+    assert_eq!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::NothingToAnswer)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn suggestions_follow_done_and_failures_are_silent() {
+    let mut p = base_prefs();
+    p.suggest_follow_ups = true;
+    let mut h = H::with(AudioCfg::default(), p);
+    h.answers.push(text("An answer."));
+    h.answers.push(text(
+        r#"{"questions":["Why?","How so?","What next?","Dropped?"]}"#,
+    ));
+    h.act(answer("A question"));
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Suggestions { .. }))
+        .await;
+    let done = ev
+        .iter()
+        .position(is_done)
+        .expect("Done precedes the suggestions");
+    assert_eq!(
+        done + 2,
+        ev.len(),
+        "Suggestions is the event right after Done"
+    );
+    match ev.last().unwrap() {
+        EngineEvent::Suggestions { answer_id, items } => {
+            assert_eq!(*answer_id, 1);
+            assert_eq!(items, &["Why?", "How so?", "What next?"]);
+        }
+        _ => unreachable!(),
+    }
+    let req = h.answers.request(1);
+    assert_eq!(
+        (req.model.as_str(), req.reasoning),
+        ("fast", Reasoning::None)
+    );
+    assert!(req.json_schema.is_some());
+
+    h.answers.push(text("Second."));
+    h.answers
+        .push(vec![Step::Fail(ProctalError::Network("boom".into()))]);
+    h.act(answer("Another"));
+    h.until(is_done).await;
+    h.settle(500).await;
+    assert!(h
+        .drain()
+        .iter()
+        .all(|e| !matches!(e, EngineEvent::Suggestions { .. } | EngineEvent::Error(_))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn suggestions_are_off_when_the_preference_is_off() {
+    let mut h = H::new();
+    h.act(answer("A question"));
+    h.until(is_done).await;
+    h.settle(500).await;
+    assert_eq!(h.answers.request_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn practice_asks_one_follow_up_that_does_not_count_toward_total() {
+    let mut p = practice_prefs(false);
+    p.practice_follow_ups = true;
+    let mut h = H::with(AudioCfg::default(), p);
+    let with_follow = FEEDBACK_JSON.replace(
+        "\"model_answer\"",
+        "\"follow_up\":\"What was the metric?\",\"model_answer\"",
+    );
+    let without = FEEDBACK_JSON.replace("\"model_answer\"", "\"follow_up\":null,\"model_answer\"");
+    h.answers.push(text(&questions_json(2)));
+    h.answers.push(text(&with_follow));
+    h.answers.push(text(&without));
+    h.answers.push(text(&without));
+
+    h.act(UserAction::StartPractice {
+        count: Some(2),
+        mix: None,
+    });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
+    h.trans.final_(C, "a1", "I did a thing.");
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
+    h.act(UserAction::SubmitPracticeAnswer);
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
+    assert!(h.answers.request(1).json_schema.unwrap()["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r == "follow_up"));
+
+    // Chat about the feedback works, and keeps the practice phase.
+    h.answers.push(text("Because."));
+    h.act(UserAction::FollowUp {
+        text: "Why was Specificity low?".into(),
+    });
+    h.until(is_done).await;
+    let chat = h.answers.request(2);
+    assert!(
+        chat.messages[0].text.contains("I did a thing.")
+            && chat.messages[1].text.contains("A model answer.")
+    );
+    assert_eq!(h.phase(), SessionPhase::Practice(PracticeStep::Feedback));
+
+    h.act(UserAction::NextQuestion);
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_))))
+        .await;
+    match ev.last().unwrap() {
+        EngineEvent::Practice(PracticeEvent::Question(q)) => {
+            assert_eq!((q.index, q.total, q.follow_up_of), (1, 2, Some(1)));
+            assert_eq!(q.text, "What was the metric?");
+        }
+        _ => unreachable!(),
+    }
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering))
+        .await;
+    h.trans.final_(C, "a2", "It was 20 percent.");
+    h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final && t.text.starts_with("It was")))
+        .await;
+    h.act(UserAction::SubmitPracticeAnswer);
+    h.until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Feedback(_))))
+        .await;
+    assert!(
+        h.answers.request(3).json_schema.unwrap()["properties"]
+            .get("follow_up")
+            .is_none(),
+        "a follow-up is not followed up"
+    );
+    h.act(UserAction::NextQuestion);
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Practice(PracticeEvent::Question(_))))
+        .await;
+    assert!(
+        matches!(ev.last(), Some(EngineEvent::Practice(PracticeEvent::Question(q))) if q.index == 2 && q.follow_up_of.is_none())
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn mic_noise_finals_never_reach_the_ui() {
+    let mut h = H::with(AudioCfg::default(), base_prefs());
+    h.start_listening().await;
+    h.trans.final_(C, "n1", "");
+    h.trans.final_(C, "n2", "말했다");
+    h.trans.final_(C, "n3", "...");
+    h.trans.final_(C, "ok", "Real words.");
+    let ev = h
+        .until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final))
+        .await;
+    let finals: Vec<_> = ev
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Caption(t) if t.is_final => Some(t.text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(finals, ["Real words."]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn spoken_maths_in_final_captions_becomes_latex_and_a_split_question_is_merged() {
+    let mut h = H::with(AudioCfg::default(), base_prefs());
+    h.start_listening().await;
+    h.trans.partial(I, "a", "why is it n squared");
+    h.trans.final_(I, "a", "Why is it O of n squared");
+    h.settle(1200).await; // longer than a short pause, shorter than the 1.5 s merge window
+    h.trans.final_(I, "b", "and not n log n?");
+    h.settle(100).await;
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    let q = ev.iter().find_map(|e| match e {
+        EngineEvent::Answer(AnswerChunk::Start { question, .. }) => Some(question.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        q.as_deref(),
+        Some(r"Why is it $O(n^2)$ and not $n \log n$?")
+    );
+}
+
+fn png(w: u32) -> bytes::Bytes {
+    let img =
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, 10, image::Rgb([9, 9, 9])));
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    bytes::Bytes::from(out)
+}
+
+#[tokio::test(start_paused = true)]
+async fn images_keep_their_order_are_capped_at_six_and_default_the_prompt() {
+    let mut h = H::new();
+    // A big first image finishes after the small ones; order must still be 1..=6.
+    let widths = [1500u32, 20, 30, 40, 50, 60];
+    for w in widths {
+        h.act(UserAction::AddImage(png(w)));
+    }
+    h.act(UserAction::AddImage(png(70)));
+    let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
+    assert!(
+        matches!(ev.last(), Some(EngineEvent::Error(ProctalError::Unsupported(m))) if m.contains("6 images"))
+    );
+    let mut last = Vec::new();
+    while last.len() < 6 {
+        if let EngineEvent::Images(t) = h.next_event().await {
+            last = t;
+        }
+    }
+    assert_eq!(
+        last.iter().map(|t| t.width).collect::<Vec<_>>(),
+        [160, 20, 30, 40, 50, 60]
+    );
+    h.act(UserAction::AnswerImages);
+    let ev = h.until(is_done).await;
+    assert!(
+        matches!(&ev[0], EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question.starts_with("Explain what this shows"))
+    );
+    let req = h.answers.request(0);
+    assert_eq!(req.images.len(), 6);
 }

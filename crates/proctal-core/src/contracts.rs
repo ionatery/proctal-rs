@@ -164,6 +164,9 @@ pub struct HotkeyMap {
     pub answer: Option<String>,
     pub capture: Option<String>,
     pub practice: Option<String>,
+    /// Enters "adjust overlay" mode: arrows move, Shift+arrows resize, +/- opacity,
+    /// Enter/Esc exits. Arrow keys are registered only while the mode is active.
+    pub adjust_overlay: Option<String>,
 }
 
 impl Default for HotkeyMap {
@@ -174,11 +177,21 @@ impl Default for HotkeyMap {
             answer: Some("CmdOrCtrl+Shift+Enter".into()),
             capture: Some("CmdOrCtrl+Shift+S".into()),
             practice: None,
+            adjust_overlay: Some("CmdOrCtrl+Shift+M".into()),
         }
     }
 }
 
 pub const PREFS_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -213,6 +226,16 @@ pub struct AppPreferences {
     pub save_history: bool,
     pub auto_answer: bool,
     pub show_captions: bool,
+    /// Overlay opacity 0.35..=1.0, applied to the overlay content (not the native glass).
+    pub overlay_opacity: f32,
+    /// Last overlay position/size in physical pixels; `None` = default placement.
+    pub overlay_bounds: Option<WindowBounds>,
+    /// Suggest likely interviewer follow-up questions after each answer.
+    pub suggest_follow_ups: bool,
+    /// In practice, the interviewer may ask one follow-up based on your answer.
+    pub practice_follow_ups: bool,
+    /// Interpret spoken maths in transcripts ("x squared over two") as LaTeX.
+    pub spoken_math: bool,
     pub hotkeys: HotkeyMap,
 }
 
@@ -240,6 +263,11 @@ impl Default for AppPreferences {
             save_history: false,
             auto_answer: false,
             show_captions: true,
+            overlay_opacity: 0.96,
+            overlay_bounds: None,
+            suggest_follow_ups: true,
+            practice_follow_ups: true,
+            spoken_math: true,
             hotkeys: HotkeyMap::default(),
         }
     }
@@ -276,7 +304,9 @@ pub enum SessionPhase {
 pub enum UserAction {
     ToggleListening,
     /// Answer the assembled question, or `typed` if given.
-    Answer { typed: Option<String> },
+    Answer {
+        typed: Option<String>,
+    },
     /// Answer about the attached images.
     AnswerImages,
     /// Cancel whatever is in flight (answer, scoring, connection).
@@ -285,7 +315,9 @@ pub enum UserAction {
     #[serde(skip)]
     #[ts(skip)]
     AddImage(Bytes),
-    RemoveImage { id: Uuid },
+    RemoveImage {
+        id: Uuid,
+    },
     ClearImages,
     ClearTranscript,
     /// `count` questions (default 5), grounded in résumé + JD. `mix`: category weights 0..=10
@@ -299,6 +331,10 @@ pub enum UserAction {
     NextQuestion,
     EndPractice,
     CopyAnswer,
+    /// Ask a follow-up about the current answer; the previous Q/A turns are kept as context.
+    FollowUp {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -307,6 +343,17 @@ pub enum Permission {
     Microphone,
     SystemAudio,
     ScreenRecording,
+}
+
+impl Permission {
+    /// User-facing name, sentence case.
+    pub fn label(self) -> &'static str {
+        match self {
+            Permission::Microphone => "Microphone",
+            Permission::SystemAudio => "System audio",
+            Permission::ScreenRecording => "Screen recording",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -326,11 +373,13 @@ pub enum PermissionStatus {
 pub enum ProctalError {
     #[error("Proctal isn't connected yet. Add your endpoint and key in Connection.")]
     NotConfigured,
-    #[error("{0:?} access is off. Turn it on in System Settings, then try again.")]
+    #[error("{} access is off. Allow it for Proctal in your system's privacy settings, then try again.", .0.label())]
     PermissionDenied(Permission),
     #[error("System audio is silent. Allow audio capture for Proctal in System Settings › Privacy & Security, then restart listening.")]
     SilentSystemAudio,
-    #[error("The endpoint isn't allowed: {0}. Use an https Azure OpenAI or api.openai.com address.")]
+    #[error(
+        "The endpoint isn't allowed: {0}. Use an https Azure OpenAI or api.openai.com address."
+    )]
     InvalidEndpoint(String),
     #[error("Couldn't reach the provider: {0}. Check your connection and endpoint.")]
     Network(String),
@@ -344,7 +393,9 @@ pub enum ProctalError {
     Import(String),
     #[error("Couldn't capture the screen: {0}. Paste or drop an image instead.")]
     Capture(String),
-    #[error("There's nothing to answer yet. Type a question, or listen until the interviewer asks one.")]
+    #[error(
+        "There's nothing to answer yet. Type a question, or listen until the interviewer asks one."
+    )]
     NothingToAnswer,
     #[error("No answer was captured. Check that the microphone is on, then answer again.")]
     NoAnswerCaptured,
@@ -432,7 +483,10 @@ pub struct Usage {
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnswerEvent {
     Delta(String),
-    Done { usage: Option<Usage>, tier: Option<String> },
+    Done {
+        usage: Option<Usage>,
+        tier: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -476,11 +530,15 @@ pub trait ProviderFactory: Send + Sync {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct PracticeQuestion {
+    /// 1-based (1..=total); the UI displays it as-is.
     pub index: u8,
     pub total: u8,
     pub text: String,
     /// e.g. "Behavioural", "System design", "Coding".
     pub category: String,
+    /// `Some(i)`: a follow-up to question `i`, generated from the candidate's answer.
+    #[serde(default)]
+    pub follow_up_of: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -571,7 +629,9 @@ pub enum AnswerChunk {
 pub enum PracticeEvent {
     Question(PracticeQuestion),
     /// Seconds remaining in "your turn".
-    Timer { remaining_s: u16 },
+    Timer {
+        remaining_s: u16,
+    },
     Feedback(PracticeFeedback),
     Finished,
 }
@@ -584,8 +644,17 @@ pub enum EngineEvent {
     Answer(AnswerChunk),
     Practice(PracticeEvent),
     Images(Vec<AttachmentThumb>),
+    /// Likely interviewer follow-ups for a finished answer (when `suggest_follow_ups`).
+    Suggestions {
+        #[ts(type = "number")]
+        answer_id: u64,
+        items: Vec<String>,
+    },
     /// Transcription for `speaker` is reconnecting; cleared by the next Caption for it.
-    Reconnecting { speaker: Speaker, attempt: u32 },
+    Reconnecting {
+        speaker: Speaker,
+        attempt: u32,
+    },
     /// Text for the clipboard (CopyAnswer); src-tauri writes it.
     Clipboard(String),
     Error(ProctalError),

@@ -18,12 +18,28 @@ impl Framer {
             None
         } else {
             Some(
-                Fft::<f32>::new(in_rate as usize, FRAME_SAMPLE_RATE as usize, FRAME_SAMPLES, 1, FixedSync::Output)
-                    .map_err(|e| format!("resampler {in_rate}->{FRAME_SAMPLE_RATE}: {e}"))?,
+                Fft::<f32>::new(
+                    in_rate as usize,
+                    FRAME_SAMPLE_RATE as usize,
+                    FRAME_SAMPLES,
+                    1,
+                    FixedSync::Output,
+                )
+                .map_err(|e| format!("resampler {in_rate}->{FRAME_SAMPLE_RATE}: {e}"))?,
             )
         };
-        let out = vec![0.0; resampler.as_ref().map_or(0, |r| r.output_frames_max().max(FRAME_SAMPLES))];
-        Ok(Self { speaker, resampler, pending: Vec::new(), out })
+        let out = vec![
+            0.0;
+            resampler
+                .as_ref()
+                .map_or(0, |r| r.output_frames_max().max(FRAME_SAMPLES))
+        ];
+        Ok(Self {
+            speaker,
+            resampler,
+            pending: Vec::new(),
+            out,
+        })
     }
 
     /// Feed mono samples; returns every complete frame now available.
@@ -44,8 +60,11 @@ impl Framer {
                         break;
                     }
                     let out_len = self.out.len();
-                    let Ok(input) = InterleavedSlice::new(&self.pending[..need], 1, need) else { break };
-                    let Ok(mut output) = InterleavedSlice::new_mut(&mut self.out[..], 1, out_len) else {
+                    let Ok(input) = InterleavedSlice::new(&self.pending[..need], 1, need) else {
+                        break;
+                    };
+                    let Ok(mut output) = InterleavedSlice::new_mut(&mut self.out[..], 1, out_len)
+                    else {
                         break;
                     };
                     let (used, produced) = match r.process_into_buffer(&input, &mut output, None) {
@@ -70,7 +89,11 @@ impl Framer {
 }
 
 pub fn zero_frame(speaker: Speaker) -> AudioFrame {
-    AudioFrame { speaker, pcm16: Bytes::from(vec![0u8; FRAME_SAMPLES * 2]), rms: 0.0 }
+    AudioFrame {
+        speaker,
+        pcm16: Bytes::from(vec![0u8; FRAME_SAMPLES * 2]),
+        rms: 0.0,
+    }
 }
 
 fn to_frame(speaker: Speaker, samples: &[f32]) -> AudioFrame {
@@ -83,7 +106,11 @@ fn to_frame(speaker: Speaker, samples: &[f32]) -> AudioFrame {
         sum += f * f;
     }
     let rms = ((sum / samples.len().max(1) as f64).sqrt() as f32).clamp(0.0, 1.0);
-    AudioFrame { speaker, pcm16: Bytes::from(bytes), rms }
+    AudioFrame {
+        speaker,
+        pcm16: Bytes::from(bytes),
+        rms,
+    }
 }
 
 #[cfg(test)]
@@ -94,8 +121,9 @@ mod tests {
     fn frames_are_exact_for_common_rates() {
         for rate in [48_000u32, 44_100, 24_000, 16_000] {
             let mut f = Framer::new(Speaker::Candidate, rate).unwrap();
-            let one_sec: Vec<f32> =
-                (0..rate).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 0.5).collect();
+            let one_sec: Vec<f32> = (0..rate)
+                .map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / rate as f32).sin() * 0.5)
+                .collect();
             let mut n = 0;
             for chunk in one_sec.chunks(480) {
                 for fr in f.push(chunk) {

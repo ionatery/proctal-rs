@@ -64,7 +64,13 @@ impl ContextRetriever {
                 for w in tokenize(&text) {
                     *words.entry(w).or_default() += 1;
                 }
-                chunks.push(Chunk { passage: Passage { source: doc.title.clone(), text }, words });
+                chunks.push(Chunk {
+                    passage: Passage {
+                        source: doc.title.clone(),
+                        text,
+                    },
+                    words,
+                });
                 offset += CHUNK_STRIDE;
             }
         }
@@ -84,7 +90,11 @@ impl ContextRetriever {
         let weights: Vec<f64> = query
             .iter()
             .map(|q| {
-                let df = self.chunks.iter().filter(|c| c.words.contains_key(q)).count() as f64;
+                let df = self
+                    .chunks
+                    .iter()
+                    .filter(|c| c.words.contains_key(q))
+                    .count() as f64;
                 (1.0 + (n + 0.5) / (df + 0.5)).ln()
             })
             .collect();
@@ -96,13 +106,21 @@ impl ContextRetriever {
                 let score = query
                     .iter()
                     .zip(&weights)
-                    .map(|(q, w)| c.words.get(q).map_or(0.0, |tf| w * *tf as f64 / (*tf as f64 + 1.2)))
+                    .map(|(q, w)| {
+                        c.words
+                            .get(q)
+                            .map_or(0.0, |tf| w * *tf as f64 / (*tf as f64 + 1.2))
+                    })
                     .sum::<f64>();
                 (score, i)
             })
             .filter(|(s, _)| *s > 0.0)
             .collect();
-        ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        ranked.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+        });
         let mut used = 0;
         let mut out = Vec::new();
         for (_, i) in ranked.into_iter().take(MAX_PASSAGES) {
@@ -142,8 +160,13 @@ pub fn keyword_hints(docs: &[ContextDocument], max: usize) -> Vec<String> {
                 continue;
             }
             let has_upper = w.chars().any(|c| c.is_uppercase());
-            let techy = w.chars().any(|c| c.is_ascii_digit() || matches!(c, '+' | '#'))
-                || (has_upper && w.chars().skip(1).any(|c| c.is_uppercase() || c.is_ascii_digit()));
+            let techy = w
+                .chars()
+                .any(|c| c.is_ascii_digit() || matches!(c, '+' | '#'))
+                || (has_upper
+                    && w.chars()
+                        .skip(1)
+                        .any(|c| c.is_uppercase() || c.is_ascii_digit()));
             let entry = counts.entry(lower).or_insert((0, false));
             entry.0 += 1;
             entry.1 |= techy || has_upper;
@@ -161,7 +184,8 @@ pub fn keyword_hints(docs: &[ContextDocument], max: usize) -> Vec<String> {
 /// Résumé and job-description text trimmed to share `budget_chars`, for practice
 /// question generation. Résumé first, then the JD, then notes.
 pub fn document_overview(docs: &[ContextDocument], budget_chars: usize) -> String {
-    let mut sorted: Vec<&ContextDocument> = docs.iter().filter(|d| !d.text.trim().is_empty()).collect();
+    let mut sorted: Vec<&ContextDocument> =
+        docs.iter().filter(|d| !d.text.trim().is_empty()).collect();
     sorted.sort_by_key(|d| match d.kind {
         DocKind::Resume => 0,
         DocKind::JobDescription => 1,
@@ -192,7 +216,13 @@ mod tests {
     use uuid::Uuid;
 
     fn doc(title: &str, kind: DocKind, text: &str) -> ContextDocument {
-        ContextDocument { id: Uuid::new_v4(), title: title.into(), kind, text: text.into(), imported_at: 0 }
+        ContextDocument {
+            id: Uuid::new_v4(),
+            title: title.into(),
+            kind,
+            text: text.into(),
+            imported_at: 0,
+        }
     }
 
     #[test]

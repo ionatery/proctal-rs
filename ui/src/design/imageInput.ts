@@ -1,8 +1,16 @@
-import { addImage, IMAGE_TYPES } from '../ipc';
+import { addImage, IMAGE_TYPES, MAX_IMAGES } from '../ipc';
 
 const isImage = (f: File) => IMAGE_TYPES.includes(f.type);
 
-async function send(files: File[], onError: (message: string) => void) {
+/** How many more images fit, given how many are attached. */
+export const imageRoom = (attached: number) => Math.max(0, MAX_IMAGES - attached);
+export const imageLimitMessage = `You can attach up to ${MAX_IMAGES} images. Remove one first.`;
+
+async function send(files: File[], onError: (message: string) => void, room: () => number) {
+  if (files.length > room()) {
+    onError(imageLimitMessage);
+    files = files.slice(0, room());
+  }
   for (const f of files) {
     try {
       await addImage(new Uint8Array(await f.arrayBuffer()));
@@ -19,7 +27,11 @@ const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('
  * (PNG, JPEG or WebP); text pastes are left alone. `onDragging` drives the drop highlight.
  * Returns the cleanup function.
  */
-export function listenForImages(onError: (message: string) => void, onDragging: (over: boolean) => void = () => {}): () => void {
+export function listenForImages(
+  onError: (message: string) => void,
+  onDragging: (over: boolean) => void = () => {},
+  room: () => number = () => MAX_IMAGES,
+): () => void {
   let depth = 0;
   const onPaste = (e: ClipboardEvent) => {
     const files = [...(e.clipboardData?.files ?? [])];
@@ -27,7 +39,7 @@ export function listenForImages(onError: (message: string) => void, onDragging: 
     const images = files.filter(isImage);
     e.preventDefault();
     if (images.length === 0) return onError('Use a PNG, JPEG or WebP image.');
-    void send(images, onError);
+    void send(images, onError, room);
   };
   const onDragEnter = (e: DragEvent) => {
     if (!hasFiles(e)) return;
@@ -53,7 +65,7 @@ export function listenForImages(onError: (message: string) => void, onDragging: 
     const files = [...(e.dataTransfer?.files ?? [])];
     const images = files.filter(isImage);
     if (images.length === 0) return onError('Use a PNG, JPEG or WebP image.');
-    void send(images, onError);
+    void send(images, onError, room);
   };
   window.addEventListener('paste', onPaste);
   window.addEventListener('dragenter', onDragEnter);

@@ -17,6 +17,10 @@
     "allow-set-editor-focus",
     "allow-hide-overlay",
     "allow-show-main-window",
+    "allow-set-overlay-opacity",
+    "allow-show-context-menu",
+    "allow-get-image-bytes",
+    "allow-reorder-images",
     "core:window:allow-start-dragging"
   ]
 }

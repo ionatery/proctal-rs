@@ -19,7 +19,11 @@ impl AudioSourceFactory for Unsupported {
     fn list_devices(&self, _speaker: Speaker) -> Result<Vec<AudioDevice>> {
         Ok(Vec::new())
     }
-    async fn open(&self, _s: Speaker, _d: Option<String>) -> Result<BoxStream<'static, AudioFrame>> {
+    async fn open(
+        &self,
+        _s: Speaker,
+        _d: Option<String>,
+    ) -> Result<BoxStream<'static, AudioFrame>> {
         Err(err("audio capture"))
     }
 }
@@ -55,5 +59,11 @@ impl Appearance for Unsupported {
 
 pub fn platform() -> Platform {
     let u = Arc::new(Unsupported);
-    Platform { audio: u.clone(), secrets: u.clone(), capture: u.clone(), permissions: u.clone(), appearance: u }
+    Platform {
+        audio: u.clone(),
+        secrets: u.clone(),
+        capture: u.clone(),
+        permissions: u.clone(),
+        appearance: u,
+    }
 }

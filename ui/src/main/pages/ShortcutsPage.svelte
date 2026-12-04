@@ -12,6 +12,7 @@
     { id: 'answer', label: 'Answer the last question', hint: '' },
     { id: 'capture', label: 'Capture the screen', hint: '' },
     { id: 'practice', label: 'Start a practice session', hint: '' },
+    { id: 'adjust_overlay', label: 'Adjust the overlay', hint: 'Then arrows move it, Shift+arrows resize, + and - fade it, Enter finishes.' },
   ];
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 

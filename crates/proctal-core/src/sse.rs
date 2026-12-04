@@ -67,7 +67,11 @@ impl SseParser {
             let event = self.event.take();
             let id = self.id.take();
             if std::mem::take(&mut self.has_data) {
-                out.push(SseEvent { event, data: std::mem::take(&mut self.data), id });
+                out.push(SseEvent {
+                    event,
+                    data: std::mem::take(&mut self.data),
+                    id,
+                });
             }
             self.data.clear();
             return;
@@ -107,12 +111,19 @@ mod tests {
     }
 
     fn ev(event: Option<&str>, data: &str) -> SseEvent {
-        SseEvent { event: event.map(Into::into), data: data.into(), id: None }
+        SseEvent {
+            event: event.map(Into::into),
+            data: data.into(),
+            id: None,
+        }
     }
 
     #[test]
     fn basic_event_with_type() {
-        assert_eq!(all(b"event: x\ndata: hello\n\n"), vec![ev(Some("x"), "hello")]);
+        assert_eq!(
+            all(b"event: x\ndata: hello\n\n"),
+            vec![ev(Some("x"), "hello")]
+        );
     }
 
     #[test]
@@ -125,17 +136,26 @@ mod tests {
 
     #[test]
     fn multi_line_data_joins_with_newline() {
-        assert_eq!(all(b"data: a\ndata: b\ndata:\ndata: c\n\n"), vec![ev(None, "a\nb\n\nc")]);
+        assert_eq!(
+            all(b"data: a\ndata: b\ndata:\ndata: c\n\n"),
+            vec![ev(None, "a\nb\n\nc")]
+        );
     }
 
     #[test]
     fn comments_and_unknown_fields_ignored() {
-        assert_eq!(all(b": keep-alive\nretry: 5\nfoo: bar\ndata: x\n\n"), vec![ev(None, "x")]);
+        assert_eq!(
+            all(b": keep-alive\nretry: 5\nfoo: bar\ndata: x\n\n"),
+            vec![ev(None, "x")]
+        );
     }
 
     #[test]
     fn only_one_leading_space_stripped_and_no_space_ok() {
-        assert_eq!(all(b"data:  two\n\ndata:none\n\n"), vec![ev(None, " two"), ev(None, "none")]);
+        assert_eq!(
+            all(b"data:  two\n\ndata:none\n\n"),
+            vec![ev(None, " two"), ev(None, "none")]
+        );
     }
 
     #[test]
@@ -198,13 +218,22 @@ mod tests {
         let mut p = SseParser::new();
         assert!(p.push(&vec![b'x'; MAX_BYTES + 1]).is_empty());
         assert!(p.overflowed());
-        assert!(p.push(b"data: ok
+        assert!(
+            p.push(
+                b"data: ok
 
-").is_empty(), "ignores input after overflow");
+"
+            )
+            .is_empty(),
+            "ignores input after overflow"
+        );
 
         let mut p = SseParser::new();
-        let line = format!("data: {}
-", "y".repeat(MAX_BYTES / 2));
+        let line = format!(
+            "data: {}
+",
+            "y".repeat(MAX_BYTES / 2)
+        );
         p.push(line.as_bytes());
         assert!(!p.overflowed());
         p.push(line.as_bytes());

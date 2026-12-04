@@ -18,6 +18,12 @@ pub const MAX_SEGMENT_MS: u32 = 25_000;
 /// Linear RMS (0.0..=1.0) at or above which a frame counts as speech. Loopback audio is
 /// digitally silent when nothing plays, so this can sit near the noise floor.
 pub const DEFAULT_THRESHOLD: f32 = 0.003;
+/// Floor for a microphone, which always carries room tone and hiss.
+pub const MIC_THRESHOLD: f32 = 0.008;
+/// The gate opens at this multiple of the measured noise floor (never below the base threshold).
+const FLOOR_MARGIN: f32 = 3.0;
+/// The adaptive threshold never exceeds this, so a noisy room cannot deafen the gate.
+const MAX_THRESHOLD: f32 = 0.04;
 
 /// 24 kHz mono PCM16: 48 bytes per millisecond.
 const BYTES_PER_MS: usize = 48;
@@ -31,6 +37,8 @@ pub enum GateOut {
 #[derive(Debug)]
 pub struct SpeechGate {
     threshold: f32,
+    /// Running estimate of the background level, learned from frames below the gate.
+    floor: f32,
     pre_roll: VecDeque<(Bytes, u32)>,
     pre_roll_ms: u32,
     active: bool,
@@ -49,6 +57,7 @@ impl SpeechGate {
     pub fn new(threshold: f32) -> Self {
         Self {
             threshold,
+            floor: 0.0,
             pre_roll: VecDeque::new(),
             pre_roll_ms: 0,
             active: false,
@@ -68,13 +77,29 @@ impl SpeechGate {
         self.buffered_ms > 0
     }
 
+    fn effective_threshold(&self) -> f32 {
+        self.threshold
+            .max(self.floor * FLOOR_MARGIN)
+            .min(MAX_THRESHOLD.max(self.threshold))
+    }
+
+    /// Falls quickly, rises slowly, so speech tails and clicks do not raise the floor.
+    fn learn_floor(&mut self, rms: f32) {
+        let k = if rms < self.floor { 0.2 } else { 0.02 };
+        self.floor += (rms - self.floor) * k;
+    }
+
     pub fn push(&mut self, frame: &AudioFrame) -> Vec<GateOut> {
         let ms = (frame.pcm16.len() / BYTES_PER_MS) as u32;
         let mut out = Vec::new();
         if ms == 0 {
             return out;
         }
-        if frame.rms >= self.threshold {
+        let open = frame.rms >= self.effective_threshold();
+        if !open && !self.active {
+            self.learn_floor(frame.rms);
+        }
+        if open {
             if !self.active {
                 self.active = true;
                 for (pcm, pms) in self.pre_roll.drain(..) {
@@ -237,5 +262,24 @@ mod tests {
         g.push(&loud(1));
         assert_eq!(g.flush(), vec![GateOut::Commit]);
         assert!(g.flush().is_empty());
+    }
+
+    #[test]
+    fn steady_noise_raises_the_gate_but_speech_still_opens_it() {
+        let mut g = SpeechGate::new(MIC_THRESHOLD);
+        // Constant hum at 0.012 is above the base gate: it opens once, then is learned only
+        // while inactive, so feed quiet-but-below-gate frames to build a floor first.
+        for _ in 0..200 {
+            assert!(g.push(&frame(1, 0.006)).is_empty());
+        }
+        assert!(
+            g.effective_threshold() > MIC_THRESHOLD,
+            "floor should lift the gate"
+        );
+        assert!(
+            g.push(&frame(2, 0.012)).is_empty(),
+            "noise just above the base gate stays closed"
+        );
+        assert!(!g.push(&loud(3)).is_empty(), "real speech opens it");
     }
 }

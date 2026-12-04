@@ -9,7 +9,7 @@ import type { Levels } from '../bindings/Levels';
 import type { SessionPhase } from '../bindings/SessionPhase';
 import type { UserAction } from '../bindings/UserAction';
 import { addHistory as pushHistory } from './data';
-import { chunk, MOCK_ANSWER, MOCK_CAPTIONS, MOCK_FEEDBACK, MOCK_PRACTICE_ANSWER, MOCK_PRACTICE_QUESTIONS, MOCK_QUESTION } from './script';
+import { chunk, MOCK_ANSWER, MOCK_SUGGESTIONS, MOCK_CAPTIONS, MOCK_FEEDBACK, MOCK_PRACTICE_ANSWER, MOCK_PRACTICE_QUESTIONS, MOCK_QUESTION } from './script';
 
 export * from './data';
 
@@ -101,6 +101,7 @@ function streamAnswer(question: string) {
     cancelAnswer();
     addHistory({ kind: 'Answer', question, answer: MOCK_ANSWER, feedback: null });
     emit({ kind: 'Answer', data: { kind: 'Done', answer_id: id, usage: { input_tokens: 412, output_tokens: 188 }, tier: 'fast' } });
+    if (prefs.suggest_follow_ups) emit({ kind: 'Suggestions', data: { answer_id: id, items: MOCK_SUGGESTIONS } });
     setPhase(levelTimer ? { kind: 'Listening' } : { kind: 'Idle' });
   }, CHUNK_INTERVAL_MS);
 }
@@ -126,7 +127,7 @@ function askQuestion() {
   p.answer = '';
   const q = MOCK_PRACTICE_QUESTIONS[p.index % MOCK_PRACTICE_QUESTIONS.length]!;
   setPhase({ kind: 'Practice', step: 'Asking' });
-  emit({ kind: 'Practice', data: { kind: 'Question', index: p.index, total: p.total, text: q.text, category: q.category } });
+  emit({ kind: 'Practice', data: { kind: 'Question', index: p.index + 1, total: p.total, text: q.text, category: q.category, follow_up_of: null } });
   const idx = p.index;
   p.timers.push(
     setTimeout(() => {
@@ -189,6 +190,9 @@ export async function perform(action: UserAction): Promise<void> {
       break;
     case 'Answer':
       streamAnswer(action.typed?.trim() || MOCK_QUESTION);
+      break;
+    case 'FollowUp':
+      streamAnswer(action.text.trim());
       break;
     case 'AnswerImages':
       streamAnswer('What does the attached image show?');
@@ -256,7 +260,12 @@ let prefs: AppPreferences = {
   save_history: true,
   auto_answer: false,
   show_captions: true,
-  hotkeys: { show_hide: 'CmdOrCtrl+Shift+Space', listen: null, answer: null, capture: null, practice: null },
+  overlay_opacity: 0.96,
+  overlay_bounds: null,
+  suggest_follow_ups: true,
+  practice_follow_ups: true,
+  spoken_math: true,
+  hotkeys: { show_hide: 'CmdOrCtrl+Shift+Space', listen: null, answer: null, capture: null, practice: null, adjust_overlay: 'CmdOrCtrl+Shift+M' },
 };
 const secrets = new Map<string, string>();
 
@@ -296,6 +305,17 @@ export async function addImage(bytes: Uint8Array): Promise<void> {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
   images = [...images, { id: crypto.randomUUID(), data_url: url, width: 160, height: 100 }];
   emit({ kind: 'Images', data: images });
+}
+export async function getImageBytes(_id: string): Promise<Uint8Array | null> {
+  return null;
+}
+export async function reorderImages(ids: string[]): Promise<void> {
+  images = ids.map((id) => images.find((i) => i.id === id)).filter((i): i is (typeof images)[number] => !!i);
+  emit({ kind: 'Images', data: images });
+}
+export async function setOverlayOpacity(value: number, save: boolean): Promise<void> {
+  if (save) prefs = { ...prefs, overlay_opacity: value };
+  window.dispatchEvent(new CustomEvent('proctal:opacity', { detail: value }));
 }
 export async function captureScreen(): Promise<void> {
   const svg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'><rect width='160' height='100' fill='%23666'/></svg>";

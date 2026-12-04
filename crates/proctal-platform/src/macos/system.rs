@@ -11,7 +11,9 @@ pub fn mic_status() -> PermissionStatus {
     match av::CaptureDevice::authorization_status_for_media_type(av::MediaType::audio()) {
         Ok(av::AuthorizationStatus::Authorized) => PermissionStatus::Granted,
         Ok(av::AuthorizationStatus::NotDetermined) => PermissionStatus::NotDetermined,
-        Ok(av::AuthorizationStatus::Denied | av::AuthorizationStatus::Restricted) => PermissionStatus::Denied,
+        Ok(av::AuthorizationStatus::Denied | av::AuthorizationStatus::Restricted) => {
+            PermissionStatus::Denied
+        }
         Err(_) => PermissionStatus::Unknown,
     }
 }
@@ -21,7 +23,9 @@ pub fn request_mic() {
     // The handler is invoked later on an arbitrary queue; we do not need the answer because
     // callers re-read `mic_status`.
     let mut block = blocks::SendBlock::new1(|_granted: bool| {});
-    if av::CaptureDevice::request_access_for_media_type_ch(av::MediaType::audio(), &mut block).is_err() {
+    if av::CaptureDevice::request_access_for_media_type_ch(av::MediaType::audio(), &mut block)
+        .is_err()
+    {
         tracing::warn!("microphone permission request threw an Objective-C exception");
     }
 }

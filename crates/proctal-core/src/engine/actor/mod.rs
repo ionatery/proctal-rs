@@ -12,14 +12,17 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::prompt::practice::{self, ANSWER_SECONDS};
-use crate::prompt::{build_instructions, build_user_message, keyword_hints, route, ContextRetriever, PromptMode};
+use crate::prompt::suggestions;
+use crate::prompt::{
+    build_instructions, build_user_message, keyword_hints, route, ContextRetriever, PromptMode,
+};
 use crate::transcript::{Conversation, QuestionAssembler, TranscriptBuffer};
 use crate::{
-    AnswerChunk, AnswerEvent, AnswerProvider, AnswerRequest, AppPreferences, Attachment, AttachmentThumb,
-    AudioFrame, AudioSourceFactory, CaptionTurn, ChatMessage, ContextDocument, EngineDeps, EngineEvent,
-    HistoryEntry, HistoryKind, HistorySink, Levels, PracticeEvent, PracticeFeedback, PracticeQuestion,
-    PracticeStep, ProctalError, ProviderFactory, Result, Role, SessionPhase, Speaker, TranscriptionEvent,
-    UserAction,
+    AnswerChunk, AnswerEvent, AnswerProvider, AnswerRequest, AppPreferences, Attachment,
+    AttachmentThumb, AudioFrame, AudioSourceFactory, CaptionTurn, ChatMessage, ContextDocument,
+    EngineDeps, EngineEvent, HistoryEntry, HistoryKind, HistorySink, Levels, PracticeEvent,
+    PracticeFeedback, PracticeQuestion, PracticeStep, ProctalError, ProviderFactory, Result, Role,
+    SessionPhase, Speaker, TranscriptionEvent, UserAction,
 };
 
 use super::images;
@@ -42,16 +45,48 @@ const RECENT_CAPTION_TURNS: usize = 30;
 
 pub(crate) enum Msg {
     Action(UserAction),
-    Level { gen: u64, speaker: Speaker, rms: f32 },
-    Transcript { gen: u64, speaker: Speaker, event: TranscriptionEvent },
-    SpeakerReady { gen: u64 },
-    SpeakerEnded { gen: u64, speaker: Speaker, error: Option<ProctalError> },
-    SilentSystem { gen: u64 },
-    AnswerFinished { id: u64, result: Result<String> },
-    ImageReady { epoch: u64, result: Result<(Attachment, AttachmentThumb)> },
-    QuestionsReady { gen: u64, result: Result<Vec<PracticeQuestion>> },
-    Scored { gen: u64, result: Result<PracticeFeedback> },
-    Tick { gen: u64, remaining: u16 },
+    Level {
+        gen: u64,
+        speaker: Speaker,
+        rms: f32,
+    },
+    Transcript {
+        gen: u64,
+        speaker: Speaker,
+        event: TranscriptionEvent,
+    },
+    SpeakerReady {
+        gen: u64,
+    },
+    SpeakerEnded {
+        gen: u64,
+        speaker: Speaker,
+        error: Option<ProctalError>,
+    },
+    SilentSystem {
+        gen: u64,
+    },
+    AnswerFinished {
+        id: u64,
+        result: Result<String>,
+    },
+    ImageReady {
+        epoch: u64,
+        seq: u64,
+        result: Result<(Attachment, AttachmentThumb)>,
+    },
+    QuestionsReady {
+        gen: u64,
+        result: Result<Vec<PracticeQuestion>>,
+    },
+    Scored {
+        gen: u64,
+        result: Result<(PracticeFeedback, Option<String>)>,
+    },
+    Tick {
+        gen: u64,
+        remaining: u16,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,11 +121,19 @@ struct Practice {
     cancel: CancellationToken,
     turns: Vec<(u64, String)>,
     flush_deadline: Option<Instant>,
+    /// The interviewer's follow-up to the answer just scored; asked on `NextQuestion`.
+    follow_up: Option<String>,
 }
 
 impl Practice {
     fn answer_text(&self) -> String {
-        self.turns.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(" ").trim().to_string()
+        self.turns
+            .iter()
+            .map(|(_, t)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim()
+            .to_string()
     }
 }
 
@@ -116,7 +159,13 @@ pub(crate) struct Actor {
     last_question: Option<String>,
     conversation: Conversation,
     last_answer: Option<String>,
-    images: Vec<(Attachment, AttachmentThumb)>,
+    /// Attached images in the order the user added them (`seq` is the add order).
+    images: Vec<(u64, Attachment, AttachmentThumb)>,
+    next_image_seq: u64,
+    /// Images still being processed; they count toward the cap.
+    pending_images: usize,
+    /// Cancels the follow-up suggestions of the previous answer.
+    suggest_cancel: Option<CancellationToken>,
     /// Bumped by `ClearImages`; an `ImageReady` from an earlier epoch is dropped.
     image_epoch: u64,
     practice: Option<Practice>,
@@ -159,6 +208,9 @@ impl Actor {
             conversation: Conversation::new(),
             last_answer: None,
             images: Vec::new(),
+            next_image_seq: 0,
+            pending_images: 0,
+            suggest_cancel: None,
             image_epoch: 0,
             practice: None,
             levels: Levels::default(),
@@ -263,7 +315,12 @@ impl Actor {
 
     fn next_deadline(&self) -> Option<Instant> {
         let mut d: Option<Instant> = None;
-        if self.practice.is_none() && self.listen.as_ref().is_some_and(|s| s.purpose == Purpose::Live) {
+        if self.practice.is_none()
+            && self
+                .listen
+                .as_ref()
+                .is_some_and(|s| s.purpose == Purpose::Live)
+        {
             if let Some(ms) = self.assembler.ready_at_ms() {
                 d = Some(self.base + Duration::from_millis(ms));
             }
@@ -280,40 +337,52 @@ impl Actor {
         match msg {
             Msg::Action(a) => self.action(a),
             Msg::Level { gen, speaker, rms } => self.on_level(gen, speaker, rms),
-            Msg::Transcript { gen, speaker, event } => self.on_transcript(gen, speaker, event),
+            Msg::Transcript {
+                gen,
+                speaker,
+                event,
+            } => self.on_transcript(gen, speaker, event),
             Msg::SpeakerReady { gen } => {
                 if let Some(s) = self.listen.as_mut().filter(|s| s.gen == gen) {
                     s.ready = true;
                     self.refresh_phase();
                 }
             }
-            Msg::SpeakerEnded { gen, speaker, error } => self.on_speaker_ended(gen, speaker, error),
+            Msg::SpeakerEnded {
+                gen,
+                speaker,
+                error,
+            } => self.on_speaker_ended(gen, speaker, error),
             Msg::SilentSystem { gen } => {
                 if let Some(s) = self.listen.as_mut().filter(|s| s.gen == gen) {
                     s.silent = true;
                 }
             }
             Msg::AnswerFinished { id, result } => self.on_answer_finished(id, result),
-            Msg::ImageReady { epoch, result } if epoch != self.image_epoch => drop(result),
-            Msg::ImageReady { result, .. } => match result {
-                Ok(pair) => {
-                    if self.images.len() >= images::MAX_IMAGES {
-                        self.emit_error(ProctalError::Unsupported(format!(
-                            "You can attach up to {} images",
-                            images::MAX_IMAGES
-                        )));
-                    } else {
-                        self.images.push(pair);
+            Msg::ImageReady { epoch, .. } if epoch != self.image_epoch => {}
+            Msg::ImageReady { seq, result, .. } => {
+                self.pending_images = self.pending_images.saturating_sub(1);
+                match result {
+                    Ok((a, t)) => {
+                        // Processing finishes out of order; keep the order the user added them in.
+                        let at = self.images.partition_point(|(s, ..)| *s < seq);
+                        self.images.insert(at, (seq, a, t));
                         self.emit_images();
                     }
+                    Err(e) => self.emit_error(e),
                 }
-                Err(e) => self.emit_error(e),
-            },
+            }
             Msg::QuestionsReady { gen, result } => self.on_questions(gen, result),
             Msg::Scored { gen, result } => self.on_scored(gen, result),
             Msg::Tick { gen, remaining } => {
-                if self.practice.as_ref().is_some_and(|p| p.gen == gen && p.step == PracticeStep::Answering) {
-                    self.emit(EngineEvent::Practice(PracticeEvent::Timer { remaining_s: remaining }));
+                if self
+                    .practice
+                    .as_ref()
+                    .is_some_and(|p| p.gen == gen && p.step == PracticeStep::Answering)
+                {
+                    self.emit(EngineEvent::Practice(PracticeEvent::Timer {
+                        remaining_s: remaining,
+                    }));
                 }
             }
         }
@@ -335,7 +404,9 @@ impl Actor {
                 if self.practice.is_some() {
                     return;
                 }
-                let typed = typed.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+                let typed = typed
+                    .map(|t| t.trim().to_string())
+                    .filter(|t| !t.is_empty());
                 let question = typed
                     .or_else(|| self.assembler.take())
                     .or_else(|| self.last_question.clone());
@@ -344,7 +415,9 @@ impl Actor {
                         self.last_question = Some(q.clone());
                         self.start_answer(q, false);
                     }
-                    None if self.system_audio_silent() => self.emit_error(ProctalError::SilentSystemAudio),
+                    None if self.system_audio_silent() => {
+                        self.emit_error(ProctalError::SilentSystemAudio)
+                    }
                     None => self.emit_error(ProctalError::NothingToAnswer),
                 }
             }
@@ -360,29 +433,60 @@ impl Actor {
                     .assembler
                     .take()
                     .or_else(|| self.last_question.clone())
-                    .unwrap_or_else(|| "Answer the question shown in the attached image(s).".into());
+                    .unwrap_or_else(|| images::DEFAULT_IMAGE_PROMPT.into());
                 self.start_answer(q, true);
             }
             UserAction::Cancel => self.cancel(),
             UserAction::AddImage(bytes) => {
+                if self.images.len() + self.pending_images >= images::MAX_IMAGES {
+                    return self.emit_error(ProctalError::Unsupported(format!(
+                        "You can attach up to {} images",
+                        images::MAX_IMAGES
+                    )));
+                }
+                self.pending_images += 1;
+                let seq = self.next_image_seq;
+                self.next_image_seq += 1;
                 let (tx, epoch) = (self.tx.clone(), self.image_epoch);
                 tokio::task::spawn_blocking(move || {
-                    let _ = tx.send(Msg::ImageReady { epoch, result: images::process_image(&bytes) });
+                    let _ = tx.send(Msg::ImageReady {
+                        epoch,
+                        seq,
+                        result: images::process_image(&bytes),
+                    });
                 });
             }
             UserAction::RemoveImage { id } => {
-                self.images.retain(|(a, _)| a.id != id);
+                self.images.retain(|(_, a, _)| a.id != id);
                 self.emit_images();
             }
             UserAction::ClearImages => {
                 self.image_epoch += 1;
+                self.pending_images = 0;
                 self.images.clear();
                 self.emit_images();
             }
+            // The UI clears its caption rail locally on this action (no engine event is
+            // needed); the engine forgets the captions so they are not sent as context either.
             UserAction::ClearTranscript => {
                 self.buffer.clear();
                 self.assembler.clear();
                 self.last_question = None;
+            }
+            UserAction::FollowUp { text } => {
+                let text = text.trim().to_string();
+                if text.is_empty() {
+                    return self.emit_error(ProctalError::NothingToAnswer);
+                }
+                // In practice only the feedback screen has an answer to follow up on.
+                if self
+                    .practice
+                    .as_ref()
+                    .is_some_and(|p| p.step != PracticeStep::Feedback)
+                {
+                    return;
+                }
+                self.start_answer(text, false);
             }
             UserAction::StartPractice { count, mix } => self.start_practice(count, mix),
             UserAction::SubmitPracticeAnswer => self.submit_practice_answer(),
@@ -406,10 +510,26 @@ impl Actor {
     }
 
     fn emit_images(&self) {
-        self.emit(EngineEvent::Images(self.images.iter().map(|(_, t)| t.clone()).collect()));
+        self.emit(EngineEvent::Images(
+            self.images.iter().map(|(_, _, t)| t.clone()).collect(),
+        ));
+    }
+
+    fn cancel_suggestions(&mut self) {
+        if let Some(c) = self.suggest_cancel.take() {
+            c.cancel();
+        }
+    }
+
+    /// Stops the in-flight live answer, if any, without a failure banner.
+    fn cancel_answer(&mut self) {
+        if let Some(a) = self.answer.take() {
+            a.cancel.cancel();
+        }
     }
 
     fn cancel(&mut self) {
+        self.cancel_suggestions();
         if let Some(a) = self.answer.take() {
             a.cancel.cancel();
             self.refresh_phase();
@@ -436,11 +556,33 @@ impl Actor {
     }
 }
 
+/// Runs a structured (non-streamed to the UI) request and returns the whole text.
+async fn collect(
+    provider: Arc<dyn AnswerProvider>,
+    req: AnswerRequest,
+    cancel: CancellationToken,
+) -> Result<String> {
+    let mut stream = provider.stream(req, cancel.clone());
+    let mut out = String::new();
+    loop {
+        tokio::select! {
+            _ = cancel.cancelled() => return Err(ProctalError::Cancelled),
+            ev = stream.next() => match ev {
+                Some(Ok(AnswerEvent::Delta(t))) => out.push_str(&t),
+                Some(Ok(AnswerEvent::Done { .. })) | None => return Ok(out),
+                Some(Err(e)) => return Err(e),
+            }
+        }
+    }
+}
+
 /// Events that may be dropped when the UI channel is full: they are superseded by the next one.
 fn is_droppable(ev: &EngineEvent) -> bool {
     match ev {
         EngineEvent::Caption(t) => !t.is_final,
-        EngineEvent::Practice(PracticeEvent::Timer { .. }) | EngineEvent::Reconnecting { .. } => true,
+        EngineEvent::Practice(PracticeEvent::Timer { .. }) | EngineEvent::Reconnecting { .. } => {
+            true
+        }
         _ => false,
     }
 }

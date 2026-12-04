@@ -11,8 +11,8 @@ use futures::stream::BoxStream;
 use proctal_core::contracts::*;
 
 // VERIFY: the queue, `open_stream` and the framer moved to `crate::common` (not compiled on Windows).
-use super::tap::{self, Ctx};
 use super::system;
+use super::tap::{self, Ctx};
 use crate::common::queue::{open_stream, Ready, Shared, FRAME_DUR};
 use crate::common::resample::{zero_frame, Framer};
 
@@ -45,17 +45,24 @@ impl AudioSourceFactory for MacAudio {
         }
     }
 
-    async fn open(&self, speaker: Speaker, device: Option<String>) -> Result<BoxStream<'static, AudioFrame>> {
+    async fn open(
+        &self,
+        speaker: Speaker,
+        device: Option<String>,
+    ) -> Result<BoxStream<'static, AudioFrame>> {
         if speaker == Speaker::Candidate {
             match system::mic_status() {
-                PermissionStatus::Denied => return Err(ProctalError::PermissionDenied(Permission::Microphone)),
+                PermissionStatus::Denied => {
+                    return Err(ProctalError::PermissionDenied(Permission::Microphone))
+                }
                 PermissionStatus::NotDetermined => system::request_mic(),
                 _ => {}
             }
         }
-        open_stream(format!("proctal-capture-{speaker:?}"), move |shared, ready| {
-            capture_thread(speaker, device, shared, ready)
-        })
+        open_stream(
+            format!("proctal-capture-{speaker:?}"),
+            move |shared, ready| capture_thread(speaker, device, shared, ready),
+        )
         .await
     }
 }
@@ -83,7 +90,10 @@ fn capture_thread(
 
     let started = match speaker {
         Speaker::Interviewer => tap::start_system_tap(&mut ctx),
-        Speaker::Candidate => tap::start_mic(device.as_deref().filter(|d| *d != SYSTEM_DEVICE_ID), &mut ctx),
+        Speaker::Candidate => tap::start_mic(
+            device.as_deref().filter(|d| *d != SYSTEM_DEVICE_ID),
+            &mut ctx,
+        ),
     };
     let source = match started {
         Ok(s) => s,

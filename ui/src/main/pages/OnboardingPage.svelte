@@ -24,8 +24,15 @@
   const listening = $derived(kind === 'Listening' || kind === 'Connecting');
   let startedHere = false;
 
-  onMount(() => {
+  // Grants made in the system settings show up without a click: re-read every 2 s while the page is visible.
+  const refresh = () => {
+    if (document.visibilityState === 'hidden') return;
     for (const p of PERMS) void permissionStatus(p.id).then((s) => (status[p.id] = s));
+  };
+
+  onMount(() => {
+    refresh();
+    const poll = setInterval(refresh, 2000);
     const offs = [
       levels((l) => {
         lv = l;
@@ -35,6 +42,7 @@
       phase((p) => (kind = p.kind)),
     ];
     return () => {
+      clearInterval(poll);
       offs.forEach((off) => off());
       if (startedHere) void perform({ kind: 'ToggleListening' });
     };

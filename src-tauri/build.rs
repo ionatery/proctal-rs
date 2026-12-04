@@ -27,6 +27,11 @@ const COMMANDS: &[&str] = &[
     "clear_history",
     "permission_status",
     "request_permission",
+    "set_overlay_opacity",
+    "pick_documents",
+    "show_context_menu",
+    "get_image_bytes",
+    "reorder_images",
 ];
 
 fn main() {

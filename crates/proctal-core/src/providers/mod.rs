@@ -12,13 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::endpoint::validate_endpoint;
-use url::Url;
 use crate::{
-    AnswerEvent, ProviderKind, AnswerProvider, AnswerRequest, AppPreferences, ChatMessage, ProctalError,
-    ProviderFactory, Redacted, Result, Role, SecretStore, TranscriptionProvider,
+    AnswerEvent, AnswerProvider, AnswerRequest, AppPreferences, ChatMessage, ProctalError,
+    ProviderFactory, ProviderKind, Redacted, Result, Role, SecretStore, TranscriptionProvider,
 };
 use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 pub use realtime::RealtimeTranscription;
 pub use responses::ResponsesProvider;
@@ -63,7 +63,11 @@ pub fn transcription_connection(
     let (provider, endpoint, account) = if prefs.transcribe_shared {
         (prefs.provider, prefs.endpoint.as_str(), API_KEY_ACCOUNT)
     } else {
-        (prefs.transcribe_provider, prefs.transcribe_endpoint.as_str(), TRANSCRIBE_KEY_ACCOUNT)
+        (
+            prefs.transcribe_provider,
+            prefs.transcribe_endpoint.as_str(),
+            TRANSCRIBE_KEY_ACCOUNT,
+        )
     };
     let model = prefs.transcribe_model.trim();
     if endpoint.trim().is_empty() || model.is_empty() {
@@ -71,7 +75,12 @@ pub fn transcription_connection(
     }
     let endpoint = validate_endpoint(endpoint)?;
     let key = read_key(secrets, account)?;
-    Ok(TranscriptionConnection { provider, endpoint, key, model: model.to_owned() })
+    Ok(TranscriptionConnection {
+        provider,
+        endpoint,
+        key,
+        model: model.to_owned(),
+    })
 }
 
 /// Builds the shared HTTP client for providers that carry credentials: https only,
@@ -98,7 +107,10 @@ pub struct DefaultProviderFactory {
 
 impl DefaultProviderFactory {
     pub fn new(secrets: Arc<dyn SecretStore>) -> Result<Self> {
-        Ok(Self { secrets, client: secure_http_client()? })
+        Ok(Self {
+            secrets,
+            client: secure_http_client()?,
+        })
     }
 }
 
@@ -109,18 +121,30 @@ impl ProviderFactory for DefaultProviderFactory {
         }
         let endpoint = validate_endpoint(&prefs.endpoint)?;
         let key = read_key(self.secrets.as_ref(), API_KEY_ACCOUNT)?;
-        Ok(Arc::new(ResponsesProvider::new(self.client.clone(), prefs.provider, &endpoint, key)))
+        Ok(Arc::new(ResponsesProvider::new(
+            self.client.clone(),
+            prefs.provider,
+            &endpoint,
+            key,
+        )))
     }
 
     fn transcription(&self, prefs: &AppPreferences) -> Result<Arc<dyn TranscriptionProvider>> {
         let conn = transcription_connection(self.secrets.as_ref(), prefs)?;
-        Ok(Arc::new(RealtimeTranscription::new(&conn, &prefs.language)?))
+        Ok(Arc::new(RealtimeTranscription::new(
+            &conn,
+            &prefs.language,
+            prefs.spoken_math,
+        )?))
     }
 }
 
 /// Sends a tiny request with the answer model and waits for the first event.
 /// Returns the time to first token in milliseconds. Used by "Test connection".
-pub async fn check_connection(factory: &dyn ProviderFactory, prefs: &AppPreferences) -> Result<u64> {
+pub async fn check_connection(
+    factory: &dyn ProviderFactory,
+    prefs: &AppPreferences,
+) -> Result<u64> {
     let model = prefs.answer_model.trim();
     if model.is_empty() {
         return Err(ProctalError::NotConfigured);
@@ -130,7 +154,10 @@ pub async fn check_connection(factory: &dyn ProviderFactory, prefs: &AppPreferen
         model: model.to_owned(),
         reasoning: prefs.reasoning,
         instructions: "Reply with the single word OK.".into(),
-        messages: vec![ChatMessage { role: Role::User, text: "ping".into() }],
+        messages: vec![ChatMessage {
+            role: Role::User,
+            text: "ping".into(),
+        }],
         images: Vec::new(),
         json_schema: None,
     };
@@ -141,7 +168,9 @@ pub async fn check_connection(factory: &dyn ProviderFactory, prefs: &AppPreferen
     cancel.cancel();
     match first {
         Err(_) => Err(ProctalError::Network("no response within 20 s".into())),
-        Ok(None) => Err(ProctalError::Network("the response ended without any text".into())),
+        Ok(None) => Err(ProctalError::Network(
+            "the response ended without any text".into(),
+        )),
         Ok(Some(Err(e))) => Err(e),
         Ok(Some(Ok(AnswerEvent::Delta(_) | AnswerEvent::Done { .. }))) => {
             Ok(started.elapsed().as_millis() as u64)
@@ -168,14 +197,20 @@ mod tests {
     }
 
     fn prefs(endpoint: &str) -> AppPreferences {
-        AppPreferences { endpoint: endpoint.into(), ..Default::default() }
+        AppPreferences {
+            endpoint: endpoint.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn factory_requires_endpoint_and_key() {
         let secrets = Arc::new(MemSecrets::default());
         let f = DefaultProviderFactory::new(secrets.clone()).unwrap();
-        assert_eq!(f.answer(&prefs("")).err(), Some(ProctalError::NotConfigured));
+        assert_eq!(
+            f.answer(&prefs("")).err(),
+            Some(ProctalError::NotConfigured)
+        );
         assert_eq!(
             f.answer(&prefs("https://a.openai.azure.com")).err(),
             Some(ProctalError::NotConfigured)
@@ -192,8 +227,14 @@ mod tests {
         let secrets = Arc::new(MemSecrets::default());
         secrets.set("api-key", Some("k")).unwrap();
         let f = DefaultProviderFactory::new(secrets).unwrap();
-        assert!(matches!(f.answer(&prefs("https://evil.com")), Err(ProctalError::InvalidEndpoint(_))));
-        assert!(matches!(f.answer(&prefs("http://a.openai.azure.com")), Err(ProctalError::InvalidEndpoint(_))));
+        assert!(matches!(
+            f.answer(&prefs("https://evil.com")),
+            Err(ProctalError::InvalidEndpoint(_))
+        ));
+        assert!(matches!(
+            f.answer(&prefs("http://a.openai.azure.com")),
+            Err(ProctalError::InvalidEndpoint(_))
+        ));
     }
 
     #[derive(Default)]
@@ -227,7 +268,10 @@ mod tests {
     #[test]
     fn transcription_connection_shared_uses_answer_settings() {
         let s = MapSecrets::default();
-        assert_eq!(transcription_connection(&s, &tprefs(true)).err(), Some(ProctalError::NotConfigured));
+        assert_eq!(
+            transcription_connection(&s, &tprefs(true)).err(),
+            Some(ProctalError::NotConfigured)
+        );
         s.set("transcribe-api-key", Some("other")).unwrap();
         assert!(transcription_connection(&s, &tprefs(true)).is_err());
         s.set("api-key", Some(" answer ")).unwrap();
@@ -242,7 +286,10 @@ mod tests {
     fn transcription_connection_separate_uses_own_settings() {
         let s = MapSecrets::default();
         s.set("api-key", Some("answer")).unwrap();
-        assert_eq!(transcription_connection(&s, &tprefs(false)).err(), Some(ProctalError::NotConfigured));
+        assert_eq!(
+            transcription_connection(&s, &tprefs(false)).err(),
+            Some(ProctalError::NotConfigured)
+        );
         s.set("transcribe-api-key", Some("own")).unwrap();
         let c = transcription_connection(&s, &tprefs(false)).unwrap();
         assert_eq!(c.provider, ProviderKind::OpenAi);
@@ -256,19 +303,31 @@ mod tests {
         s.set("api-key", Some("k")).unwrap();
         let mut p = tprefs(true);
         p.transcribe_model = " ".into();
-        assert_eq!(transcription_connection(&s, &p).err(), Some(ProctalError::NotConfigured));
+        assert_eq!(
+            transcription_connection(&s, &p).err(),
+            Some(ProctalError::NotConfigured)
+        );
         let mut p = tprefs(true);
         p.endpoint.clear();
-        assert_eq!(transcription_connection(&s, &p).err(), Some(ProctalError::NotConfigured));
+        assert_eq!(
+            transcription_connection(&s, &p).err(),
+            Some(ProctalError::NotConfigured)
+        );
         let mut p = tprefs(true);
         p.endpoint = "https://evil.com".into();
-        assert!(matches!(transcription_connection(&s, &p), Err(ProctalError::InvalidEndpoint(_))));
+        assert!(matches!(
+            transcription_connection(&s, &p),
+            Err(ProctalError::InvalidEndpoint(_))
+        ));
     }
 
     #[test]
     fn transcription_factory_requires_configuration() {
         let f = DefaultProviderFactory::new(Arc::new(MemSecrets::default())).unwrap();
-        assert!(matches!(f.transcription(&prefs("")), Err(ProctalError::NotConfigured)));
+        assert!(matches!(
+            f.transcription(&prefs("")),
+            Err(ProctalError::NotConfigured)
+        ));
     }
 
     #[test]

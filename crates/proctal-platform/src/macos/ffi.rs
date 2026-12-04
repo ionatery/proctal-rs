@@ -97,9 +97,16 @@ pub fn copy_image_pixels(img: &cg::Image) -> Option<RawPixels> {
         }
         let ptr = CFDataGetBytePtr(cfdata);
         let len = usize::try_from(CFDataGetLength(cfdata)).unwrap_or(0);
-        let data = if ptr.is_null() { Vec::new() } else { std::slice::from_raw_parts(ptr, len).to_vec() };
+        let data = if ptr.is_null() {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(ptr, len).to_vec()
+        };
         CFRelease(cfdata);
-        (!data.is_empty()).then_some(RawPixels { data, bytes_per_row })
+        (!data.is_empty()).then_some(RawPixels {
+            data,
+            bytes_per_row,
+        })
     }
 }
 
@@ -121,7 +128,10 @@ pub fn reduce_transparency() -> bool {
         if shared.is_null() {
             return false;
         }
-        send_bool(shared, sel_registerName(c"accessibilityDisplayShouldReduceTransparency".as_ptr())) != 0
+        send_bool(
+            shared,
+            sel_registerName(c"accessibilityDisplayShouldReduceTransparency".as_ptr()),
+        ) != 0
     }
 }
 
@@ -149,4 +159,3 @@ pub fn open_privacy_pane(pane: &str) {
         tracing::warn!("could not open System Settings: {e}");
     }
 }
-

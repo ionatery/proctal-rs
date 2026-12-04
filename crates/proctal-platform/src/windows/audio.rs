@@ -45,7 +45,11 @@ fn list_blocking(speaker: Speaker) -> Result<Vec<AudioDevice>> {
         let id = dev.get_id().map_err(dev_err)?;
         let name = dev.get_friendlyname().unwrap_or_else(|_| id.clone());
         let is_default = default_id.as_deref() == Some(id.as_str());
-        out.push(AudioDevice { id, name, is_default });
+        out.push(AudioDevice {
+            id,
+            name,
+            is_default,
+        });
     }
     Ok(out)
 }
@@ -62,11 +66,18 @@ impl AudioSourceFactory for WinAudio {
             .map_err(|_| ProctalError::Device("device enumeration panicked".into()))?
     }
 
-    async fn open(&self, speaker: Speaker, device: Option<String>) -> Result<BoxStream<'static, AudioFrame>> {
-        open_stream(format!("proctal-capture-{speaker:?}"), move |shared, ready| {
-            let _ = wasapi::initialize_mta();
-            capture_thread(speaker, device, shared, ready)
-        })
+    async fn open(
+        &self,
+        speaker: Speaker,
+        device: Option<String>,
+    ) -> Result<BoxStream<'static, AudioFrame>> {
+        open_stream(
+            format!("proctal-capture-{speaker:?}"),
+            move |shared, ready| {
+                let _ = wasapi::initialize_mta();
+                capture_thread(speaker, device, shared, ready)
+            },
+        )
         .await
     }
 }
@@ -85,9 +96,14 @@ struct Format {
 fn parse_format(fmt: &WaveFormat) -> std::result::Result<Format, String> {
     let bits = fmt.get_bitspersample();
     let float = matches!(fmt.get_subformat(), Ok(SampleType::Float));
-    let ok = matches!((float, bits), (true, 32) | (false, 16) | (false, 24) | (false, 32));
+    let ok = matches!(
+        (float, bits),
+        (true, 32) | (false, 16) | (false, 24) | (false, 32)
+    );
     if !ok {
-        return Err(format!("unsupported sample format ({bits}-bit, float={float})"));
+        return Err(format!(
+            "unsupported sample format ({bits}-bit, float={float})"
+        ));
     }
     Ok(Format {
         channels: usize::from(fmt.get_nchannels()).max(1),
@@ -125,11 +141,15 @@ fn capture_thread(
         let en = DeviceEnumerator::new().map_err(dev_err)?;
         let dir = direction(speaker);
         let dev = match &device {
-            Some(id) => en.get_device(id).map_err(|e| ProctalError::Device(format!("device not found: {e}")))?,
+            Some(id) => en
+                .get_device(id)
+                .map_err(|e| ProctalError::Device(format!("device not found: {e}")))?,
             None => en.get_default_device(dir).map_err(dev_err)?,
         };
         if dev.get_direction() != dir {
-            return Err(ProctalError::Device("device is not valid for this audio source".into()));
+            return Err(ProctalError::Device(
+                "device is not valid for this audio source".into(),
+            ));
         }
         let mut client = dev.get_iaudioclient().map_err(dev_err)?;
         let wf = client.get_mixformat().map_err(dev_err)?;
@@ -140,7 +160,10 @@ fn capture_thread(
             .initialize_client(
                 &wf,
                 Direction::Capture,
-                StreamMode::EventsShared { autoconvert: false, buffer_duration_hns: period },
+                StreamMode::EventsShared {
+                    autoconvert: false,
+                    buffer_duration_hns: period,
+                },
                 None,
             )
             .map_err(dev_err)?;

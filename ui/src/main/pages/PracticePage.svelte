@@ -1,13 +1,18 @@
 <script lang="ts">
-  import { startPractice, type PracticeMix } from '../../ipc';
+  import { startPractice, type AppPreferences, type PracticeMix } from '../../ipc';
   import type { EngineStore } from '../../state/engine.svelte';
   import Icon from '../../design/Icon.svelte';
+  import InlineMath from '../../markdown/InlineMath.svelte';
+  import Markdown from '../../markdown/Markdown.svelte';
+  import FollowUp from '../../practice/FollowUp.svelte';
+  import { practiceKicker } from '../../practice/kicker';
+  import Toggle from '../Toggle.svelte';
   import FeedbackView from '../../practice/FeedbackView.svelte';
   import PracticeControls from '../../practice/PracticeControls.svelte';
   import Ring from '../../practice/Ring.svelte';
 
   /** Owned by App so a session survives navigating to another page and back. */
-  let { store }: { store: EngineStore } = $props();
+  let { store, prefs, patch }: { store: EngineStore; prefs: AppPreferences; patch: (c: Partial<AppPreferences>) => void } = $props();
 
   const COUNTS = [3, 5, 8];
   const CATEGORIES = ['Behavioural', 'System design', 'Coding'] as const;
@@ -33,10 +38,11 @@
 
   const avg = (s: { score: number }[]) => (s.length ? (s.reduce((a, r) => a + r.score, 0) / s.length).toFixed(1) : '0.0');
   const q = $derived(store.practiceQuestion);
+  const kicker = $derived(q ? practiceKicker(q) : null);
   const step = $derived(store.practiceStep);
   const mine = $derived(store.captions.filter((c) => c.speaker === 'Candidate'));
   const stepText = $derived(
-    step === 'Asking' ? 'Listen to the question.' : step === 'Answering' ? 'Answer aloud. Your words appear below.' : step === 'Scoring' ? 'Scoring your answer…' : step === 'Feedback' ? 'Here is how that went.' : '',
+    step === 'Asking' ? 'Read the question, then answer aloud.' : step === 'Answering' ? 'Answer aloud. Your words appear below.' : step === 'Scoring' ? 'Scoring your answer…' : step === 'Feedback' ? 'Here is how that went.' : '',
   );
 </script>
 
@@ -44,21 +50,27 @@
   <section class="card live">
     <div class="top">
       <div class="qwrap">
-        <span class="kicker">{q.category} · {q.index + 1} of {q.total}</span>
-        <p class="question selectable-text">{q.text}</p>
+        <span class="kicker">{kicker?.text}{#if kicker?.followUp}<span class="badge">Follow-up</span>{/if}</span>
+        <p class="question selectable-text"><InlineMath text={q.text} /></p>
       </div>
       {#if store.practiceTimer !== null && step === 'Answering'}<Ring remaining={store.practiceTimer} total={store.practiceTotal} />{/if}
     </div>
     <p class="status" role="status">{stepText}</p>
     {#if step === 'Answering' || mine.length}
       <div class="captions selectable-text" role="log" aria-label="Live captions of your answer" aria-live="off">
-        {#each mine as c (c.id)}<p class:partial={!c.is_final}>{c.text}</p>
+        {#each mine as c (c.id)}<p class:partial={!c.is_final}><InlineMath text={c.text} /></p>
         {:else}<p class="placeholder">Waiting for you to start speaking…</p>{/each}
       </div>
     {/if}
-    <PracticeControls {step} last={q.index + 1 >= q.total} />
+    <PracticeControls {step} last={kicker?.last ?? false} />
   </section>
-  {#if store.feedback}<section class="card"><h2>Feedback</h2><FeedbackView feedback={store.feedback} /></section>{/if}
+  {#if store.feedback}<section class="card">
+      <h2>Feedback</h2>
+      <FeedbackView feedback={store.feedback} />
+      {#if store.question}<p class="fu-q selectable-text"><InlineMath text={store.question} /></p>{/if}
+      {#if store.answer}<Markdown text={store.answer} streaming={store.streaming} />{/if}
+      {#if !store.streaming}<FollowUp suggestions={store.suggestions} />{/if}
+    </section>{/if}
 {:else if store.feedback}
   <section class="card done" aria-label="Session complete">
     <span class="done-badge"><Icon name="check" size={26} /></span>
@@ -90,6 +102,9 @@
     </div>
     <small class="hint">Questions are drawn from your résumé and job description in these proportions.</small>
   </section>
+  <section class="card list">
+    <Toggle label="Ask follow-up questions" hint="The interviewer may ask one follow-up based on your answer." on={prefs.practice_follow_ups} change={(v) => patch({ practice_follow_ups: v })} />
+  </section>
   <div class="actions">
     <button class="btn" type="button" disabled={starting || totalWeight === 0} onclick={start}>{starting ? 'Starting…' : 'Start practice'}</button>
     {#if totalWeight === 0}<span class="status">Choose at least one category.</span>{/if}
@@ -98,7 +113,9 @@
 {/if}
 
 <style>
+  .fu-q { margin: var(--s4) 0 var(--s2); color: var(--text-2); }
   .live { display: grid; gap: var(--s3); }
+  .badge { margin-inline-start: var(--s2); padding: 1px 8px; border-radius: var(--r-pill); background: var(--ember-fill); color: var(--ember-ink); font-size: var(--fs-xs); font-weight: 600; }
   .top { display: flex; align-items: center; gap: var(--s4); }
   .qwrap { flex: 1; min-width: 0; }
   .question { margin: 4px 0 0; font-size: 20px; line-height: 1.35; text-wrap: balance; }

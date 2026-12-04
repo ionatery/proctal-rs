@@ -40,11 +40,22 @@ impl Engine {
         let (phase_tx, phase_rx) = watch::channel(SessionPhase::Idle);
         let (levels_tx, levels_rx) = watch::channel(Levels::default());
         let root = CancellationToken::new();
-        let actor = actor::Actor::new(deps, tx.clone(), events_tx, phase_tx, levels_tx, root.clone());
+        let actor = actor::Actor::new(
+            deps,
+            tx.clone(),
+            events_tx,
+            phase_tx,
+            levels_tx,
+            root.clone(),
+        );
         runtime.spawn(actor.run(rx));
         (
             Engine { tx, root },
-            EngineOutputs { phase: phase_rx, levels: levels_rx, events: events_rx },
+            EngineOutputs {
+                phase: phase_rx,
+                levels: levels_rx,
+                events: events_rx,
+            },
         )
     }
 

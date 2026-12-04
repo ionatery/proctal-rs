@@ -17,7 +17,10 @@ pub struct HistoryStore {
 
 impl HistoryStore {
     pub fn new(dir: impl AsRef<Path>) -> Self {
-        Self { path: dir.as_ref().join("history.jsonl"), gate: Mutex::new(()) }
+        Self {
+            path: dir.as_ref().join("history.jsonl"),
+            gate: Mutex::new(()),
+        }
     }
 
     /// Newest first. Malformed lines (for example a torn final write) are skipped.
@@ -35,13 +38,22 @@ impl HistoryStore {
         let _g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
         let mut all = self.read_all()?;
         all.reverse();
-        Ok(all.into_iter().filter(|e| q.is_empty() || matches(e, &q)).skip(offset).take(limit).collect())
+        Ok(all
+            .into_iter()
+            .filter(|e| q.is_empty() || matches(e, &q))
+            .skip(offset)
+            .take(limit)
+            .collect())
     }
 
     /// Removes one entry (rewrites the file atomically).
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let _g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
-        let kept: Vec<HistoryEntry> = self.read_all()?.into_iter().filter(|e| e.id != id).collect();
+        let kept: Vec<HistoryEntry> = self
+            .read_all()?
+            .into_iter()
+            .filter(|e| e.id != id)
+            .collect();
         let mut buf = Vec::new();
         for e in &kept {
             buf.extend(serde_json::to_vec(e).map_err(|e| storage_err("encode history", e))?);
@@ -99,7 +111,8 @@ impl HistorySink for HistoryStore {
             .append(true)
             .open(&self.path)
             .map_err(|e| storage_err("open history", e))?;
-        f.write_all(&line).map_err(|e| storage_err("append history", e))
+        f.write_all(&line)
+            .map_err(|e| storage_err("append history", e))
     }
 }
 
@@ -109,7 +122,14 @@ mod tests {
     use crate::HistoryKind;
 
     fn entry(q: &str, at: i64) -> HistoryEntry {
-        HistoryEntry { id: Uuid::new_v4(), at_ms: at, kind: HistoryKind::Answer, question: q.into(), answer: "a\nmultiline".into(), feedback: None }
+        HistoryEntry {
+            id: Uuid::new_v4(),
+            at_ms: at,
+            kind: HistoryKind::Answer,
+            question: q.into(),
+            answer: "a\nmultiline".into(),
+            feedback: None,
+        }
     }
 
     #[test]
@@ -121,10 +141,17 @@ mod tests {
             s.append(&entry(&format!("q{i}"), i)).unwrap();
         }
         let page = s.list(1, 2).unwrap();
-        assert_eq!(page.iter().map(|e| e.question.as_str()).collect::<Vec<_>>(), ["q3", "q2"]);
+        assert_eq!(
+            page.iter().map(|e| e.question.as_str()).collect::<Vec<_>>(),
+            ["q3", "q2"]
+        );
         assert_eq!(s.list(0, usize::MAX).unwrap().len(), 5);
         let text = std::fs::read_to_string(dir.path().join("history.jsonl")).unwrap();
-        assert_eq!(text.lines().count(), 5, "one JSON object per line even with newlines in text");
+        assert_eq!(
+            text.lines().count(),
+            5,
+            "one JSON object per line even with newlines in text"
+        );
     }
 
     #[test]
@@ -162,7 +189,15 @@ mod tests {
         t.push_str("{\"id\":\"half");
         std::fs::write(&path, t).unwrap();
         assert_eq!(s.list(0, 10).unwrap().len(), 2);
-        assert_eq!(s.list(0, 10).unwrap().iter().find(|e| e.id == a.id).unwrap().question, "a");
+        assert_eq!(
+            s.list(0, 10)
+                .unwrap()
+                .iter()
+                .find(|e| e.id == a.id)
+                .unwrap()
+                .question,
+            "a"
+        );
         s.delete(a.id).unwrap();
         assert_eq!(s.list(0, 10).unwrap().len(), 1);
         s.clear().unwrap();

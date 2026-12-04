@@ -78,7 +78,9 @@ input {
 :is(input, select, textarea):hover { border-color: color-mix(in srgb, var(--text) 32%, transparent); }
 :is(input, select, textarea):focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 24%, transparent); }
 .btn { border: 0; border-radius: var(--r-control); padding: 6px var(--s4); transition: filter var(--dur-1) var(--ease), transform var(--dur-2) var(--spring), background var(--dur-1) var(--ease); }
-.btn:disabled { opacity: 0.45; }
+/* Disabled: a flat neutral fill with secondary text (>= 3:1), not a faded copy of the enabled colour. */
+.btn:disabled:not(.ghost) { opacity: 1; background: color-mix(in srgb, var(--text) 12%, var(--surface)); color: var(--text-2); box-shadow: none; filter: none; transform: none; }
+.btn.ghost:disabled { opacity: 1; color: var(--text-2); }
 .status { color: var(--text-2); font-size: var(--fs-sm); }
 .status[data-ok] { color: var(--ember); }
 

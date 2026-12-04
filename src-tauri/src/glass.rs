@@ -47,7 +47,10 @@ fn platform(w: &WebviewWindow, is_overlay: bool) -> &'static str {
         {
             use window_vibrancy::{apply_liquid_glass, LiquidGlassOptions, NSGlassEffectViewStyle};
             // VERIFY: radius should match the overlay's CSS corner radius.
-            match apply_liquid_glass(w, LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).radius(16.0)) {
+            match apply_liquid_glass(
+                w,
+                LiquidGlassOptions::new(NSGlassEffectViewStyle::Regular).radius(16.0),
+            ) {
                 Ok(()) => return LIQUID,
                 // UnsupportedPlatformVersion on macOS < 26: fall through to vibrancy.
                 Err(e) => tracing::info!(error = %e, "liquid glass unavailable, using vibrancy"),
@@ -55,7 +58,12 @@ fn platform(w: &WebviewWindow, is_overlay: bool) -> &'static str {
         }
         // Active: the overlay is a non-activating panel, so the app is usually inactive.
         // VERIFY: HudWindow vs Popover look; swap here if HudWindow is too dark.
-        return match apply_vibrancy(w, NSVisualEffectMaterial::HudWindow, Some(NSVisualEffectState::Active), Some(16.0)) {
+        return match apply_vibrancy(
+            w,
+            NSVisualEffectMaterial::HudWindow,
+            Some(NSVisualEffectState::Active),
+            Some(16.0),
+        ) {
             Ok(()) => VIBRANCY,
             Err(e) => {
                 tracing::warn!(error = %e, "overlay vibrancy failed");
@@ -64,7 +72,12 @@ fn platform(w: &WebviewWindow, is_overlay: bool) -> &'static str {
         };
     }
     // Main window: whole-window Sidebar material; the UI keeps everything but the sidebar solid.
-    match apply_vibrancy(w, NSVisualEffectMaterial::Sidebar, Some(NSVisualEffectState::Active), None) {
+    match apply_vibrancy(
+        w,
+        NSVisualEffectMaterial::Sidebar,
+        Some(NSVisualEffectState::Active),
+        None,
+    ) {
         Ok(()) => VIBRANCY,
         Err(e) => {
             tracing::warn!(error = %e, "main window vibrancy failed");

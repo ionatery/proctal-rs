@@ -11,8 +11,11 @@
     ['CodeFirst', 'Code first'],
     ['Star', 'STAR'],
   ] as const;
-  const LANGUAGES = ['python', 'javascript', 'typescript', 'java', 'c++', 'c#', 'go', 'rust', 'kotlin', 'swift', 'sql'];
-  const languages = $derived(LANGUAGES.includes(prefs.coding_language) ? LANGUAGES : [prefs.coding_language, ...LANGUAGES]);
+  // Stored values are matched case-insensitively ("Python" from an older save is the same as "python"), so no duplicate option appears.
+  const LANGUAGES = [['python', 'Python'], ['javascript', 'JavaScript'], ['typescript', 'TypeScript'], ['java', 'Java'], ['c++', 'C++'], ['c#', 'C#'], ['go', 'Go'], ['rust', 'Rust'], ['kotlin', 'Kotlin'], ['swift', 'Swift'], ['sql', 'SQL']] as const;
+  const stored = $derived(prefs.coding_language.trim().toLowerCase());
+  const languages = $derived(LANGUAGES.some(([id]) => id === stored) ? LANGUAGES : [[prefs.coding_language, prefs.coding_language] as const, ...LANGUAGES]);
+  const selected = $derived(LANGUAGES.some(([id]) => id === stored) ? stored : prefs.coding_language);
 
   // svelte-ignore state_referenced_locally
   let instructions = $state(prefs.custom_instructions);
@@ -36,8 +39,8 @@
   <h2>Code</h2>
   <label class="field" style="margin-top:0">
     <span>Coding language</span>
-    <select value={prefs.coding_language} onchange={(e) => patch({ coding_language: e.currentTarget.value })}>
-      {#each languages as l}<option value={l}>{l}</option>{/each}
+    <select value={selected} onchange={(e) => patch({ coding_language: e.currentTarget.value })}>
+      {#each languages as [id, label] (id)}<option value={id} selected={id === selected}>{label}</option>{/each}
     </select>
     <small>Answers to coding questions use this language.</small>
   </label>
@@ -64,5 +67,7 @@
 <section class="card list">
   <Toggle label="Answer automatically" hint="Answer as soon as a question ends." on={prefs.auto_answer} change={(v) => patch({ auto_answer: v })} />
   <Toggle label="Show captions" hint="Live captions in the overlay." on={prefs.show_captions} change={(v) => patch({ show_captions: v })} />
+  <Toggle label="Suggest follow-up questions" hint="After each answer, show likely follow-ups you can click." on={prefs.suggest_follow_ups} change={(v) => patch({ suggest_follow_ups: v })} />
+  <Toggle label="Understand spoken maths" hint="Turn phrases like “x squared over two” in captions into formulas." on={prefs.spoken_math} change={(v) => patch({ spoken_math: v })} />
   <Toggle label="Save history" hint="Keep answers on this computer." on={prefs.save_history} change={(v) => patch({ save_history: v })} />
 </section>

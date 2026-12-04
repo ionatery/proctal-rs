@@ -43,9 +43,19 @@ fn grab() -> Result<Attachment> {
     let rgb = img.to_rgb8();
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, 80)
-        .write_image(rgb.as_raw(), rgb.width(), rgb.height(), ExtendedColorType::Rgb8)
+        .write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            ExtendedColorType::Rgb8,
+        )
         .map_err(|e| err(e.to_string()))?;
-    Ok(Attachment { id: Uuid::new_v4(), jpeg: Bytes::from(out), width: rgb.width(), height: rgb.height() })
+    Ok(Attachment {
+        id: Uuid::new_v4(),
+        jpeg: Bytes::from(out),
+        width: rgb.width(),
+        height: rgb.height(),
+    })
 }
 
 #[async_trait]
@@ -58,6 +68,7 @@ impl ScreenCapture for WinCapture {
                 let _ = tx.send(grab());
             })
             .map_err(|e| ProctalError::Capture(e.to_string()))?;
-        rx.await.map_err(|_| ProctalError::Capture("worker stopped".into()))?
+        rx.await
+            .map_err(|_| ProctalError::Capture("worker stopped".into()))?
     }
 }

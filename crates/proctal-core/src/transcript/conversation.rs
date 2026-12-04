@@ -51,7 +51,10 @@ impl Conversation {
 
     /// Record a *completed* exchange. Failed or cancelled answers must not be pushed.
     pub fn push(&mut self, question: impl Into<String>, answer: impl Into<String>) {
-        self.exchanges.push(Exchange { question: question.into(), answer: answer.into() });
+        self.exchanges.push(Exchange {
+            question: question.into(),
+            answer: answer.into(),
+        });
         if self.exchanges.len() > MAX_EXCHANGES {
             self.exchanges.remove(0);
         }
@@ -95,7 +98,10 @@ impl Conversation {
             older_budget = older_budget.saturating_sub(q.chars().count());
             let a = trim_middle(&ex.answer, OLDER_ANSWER_LIMIT.min(older_budget));
             older_budget = older_budget.saturating_sub(a.chars().count());
-            out.push(Exchange { question: q, answer: a });
+            out.push(Exchange {
+                question: q,
+                answer: a,
+            });
             if older_budget < 100 {
                 break;
             }
@@ -104,8 +110,14 @@ impl Conversation {
         out.into_iter()
             .flat_map(|e| {
                 [
-                    ChatMessage { role: Role::User, text: e.question },
-                    ChatMessage { role: Role::Assistant, text: e.answer },
+                    ChatMessage {
+                        role: Role::User,
+                        text: e.question,
+                    },
+                    ChatMessage {
+                        role: Role::Assistant,
+                        text: e.answer,
+                    },
                 ]
             })
             .collect()
@@ -117,14 +129,21 @@ mod tests {
     use super::*;
 
     fn joined(c: &Conversation) -> String {
-        c.messages().into_iter().map(|m| m.text).collect::<Vec<_>>().join("\n")
+        c.messages()
+            .into_iter()
+            .map(|m| m.text)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     // Ported: FollowOnAnswerReceivesEarlierQuestionAndAnswerWithoutCurrentEntry.
     #[test]
     fn follow_on_sees_earlier_exchange_not_current_question() {
         let mut c = Conversation::new();
-        c.push("Design a customer lookup", "Use a dictionary keyed by customer ID.");
+        c.push(
+            "Design a customer lookup",
+            "Use a dictionary keyed by customer ID.",
+        );
         let text = joined(&c);
         assert!(text.contains("Design a customer lookup"));
         assert!(text.contains("keyed by customer ID"));
@@ -156,7 +175,9 @@ mod tests {
         }
         let text = joined(&c);
         for i in 1..=5 {
-            assert!(text.contains(&format!("QUESTION_{i}")) && text.contains(&format!("ANSWER_{i}")));
+            assert!(
+                text.contains(&format!("QUESTION_{i}")) && text.contains(&format!("ANSWER_{i}"))
+            );
         }
         assert!(text.find("QUESTION_3").unwrap() < text.find("QUESTION_4").unwrap());
         assert!(text.find("QUESTION_4").unwrap() < text.find("QUESTION_5").unwrap());
@@ -175,9 +196,16 @@ mod tests {
         let m = c.messages();
         let text = joined(&c);
         assert!(text.chars().count() <= 28_000, "{}", text.chars().count());
-        assert!(m[5].text.contains(&format!("ANSWER_START_2{}ANSWER_END_2", "x".repeat(10_000))));
+        assert!(m[5]
+            .text
+            .contains(&format!("ANSWER_START_2{}ANSWER_END_2", "x".repeat(10_000))));
         for i in 0..3 {
-            for marker in ["QUESTION_START_", "QUESTION_END_", "ANSWER_START_", "ANSWER_END_"] {
+            for marker in [
+                "QUESTION_START_",
+                "QUESTION_END_",
+                "ANSWER_START_",
+                "ANSWER_END_",
+            ] {
                 assert!(text.contains(&format!("{marker}{i}")), "{marker}{i}");
             }
         }

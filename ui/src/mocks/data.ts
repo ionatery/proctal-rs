@@ -36,6 +36,9 @@ export async function importDocument(name: string, bytes: Uint8Array): Promise<C
   docs = [...docs, doc];
   return structuredClone(doc);
 }
+export async function pickDocuments(): Promise<ContextDocument[]> {
+  return [];
+}
 export async function saveDocument(doc: ContextDocument): Promise<ContextDocument> {
   const exists = doc.id !== '' && docs.some((d) => d.id === doc.id);
   const saved = exists ? { ...doc } : { ...doc, id: crypto.randomUUID(), imported_at: Date.now() };

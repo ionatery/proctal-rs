@@ -33,7 +33,9 @@ pub fn init(app: &AppHandle) -> LogGuard {
                 .try_init();
             std::panic::set_hook(Box::new(|info| tracing::error!("panic: {info}")));
             tracing::info!(log_dir = %dir.display(), "proctal starting");
-            LogGuard { _writer: Some(guard) }
+            LogGuard {
+                _writer: Some(guard),
+            }
         }
         Err(e) => {
             eprintln!("log file unavailable: {e}");

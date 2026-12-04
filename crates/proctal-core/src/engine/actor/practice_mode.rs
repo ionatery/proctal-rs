@@ -23,6 +23,7 @@ impl Actor {
         if self.listen.is_some() {
             self.stop_listening();
         }
+        self.cancel_suggestions();
         let cancel = self.root.child_token();
         let gen = self.new_gen();
         self.practice = Some(Practice {
@@ -33,6 +34,7 @@ impl Actor {
             cancel: cancel.clone(),
             turns: Vec::new(),
             flush_deadline: None,
+            follow_up: None,
         });
         self.refresh_phase();
         let tx = self.tx.clone();
@@ -46,7 +48,11 @@ impl Actor {
     }
 
     pub(super) fn on_questions(&mut self, gen: u64, result: Result<Vec<PracticeQuestion>>) {
-        if !self.practice.as_ref().is_some_and(|p| p.gen == gen && p.step == PracticeStep::Asking) {
+        if !self
+            .practice
+            .as_ref()
+            .is_some_and(|p| p.gen == gen && p.step == PracticeStep::Asking)
+        {
             return;
         }
         match result {
@@ -68,7 +74,11 @@ impl Actor {
 
     /// Emits the current question and starts the answer phase.
     pub(super) fn show_question(&mut self) {
-        let Some(q) = self.practice.as_ref().and_then(|p| p.questions.get(p.current).cloned()) else {
+        let Some(q) = self
+            .practice
+            .as_ref()
+            .and_then(|p| p.questions.get(p.current).cloned())
+        else {
             return self.end_practice();
         };
         self.emit(EngineEvent::Practice(PracticeEvent::Question(q)));
@@ -81,7 +91,9 @@ impl Actor {
             return;
         }
         let gen = self.new_gen();
-        let Some(p) = self.practice.as_mut() else { return };
+        let Some(p) = self.practice.as_mut() else {
+            return;
+        };
         p.cancel.cancel();
         p.cancel = self.root.child_token();
         p.gen = gen;
@@ -94,12 +106,19 @@ impl Actor {
         if !self.start_session(Purpose::Practice, &[Speaker::Candidate]) {
             return self.end_practice();
         }
-        self.emit(EngineEvent::Practice(PracticeEvent::Timer { remaining_s: ANSWER_SECONDS }));
-        let Some(cancel) = self.practice.as_ref().map(|p| p.cancel.clone()) else { return };
+        self.emit(EngineEvent::Practice(PracticeEvent::Timer {
+            remaining_s: ANSWER_SECONDS,
+        }));
+        let Some(cancel) = self.practice.as_ref().map(|p| p.cancel.clone()) else {
+            return;
+        };
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let mut remaining = ANSWER_SECONDS;
-            let mut iv = tokio::time::interval_at(Instant::now() + Duration::from_secs(1), Duration::from_secs(1));
+            let mut iv = tokio::time::interval_at(
+                Instant::now() + Duration::from_secs(1),
+                Duration::from_secs(1),
+            );
             while remaining > 0 {
                 tokio::select! {
                     _ = cancel.cancelled() => return,
@@ -115,7 +134,11 @@ impl Actor {
     }
 
     pub(super) fn submit_practice_answer(&mut self) {
-        if !self.practice.as_ref().is_some_and(|p| p.step == PracticeStep::Answering) {
+        if !self
+            .practice
+            .as_ref()
+            .is_some_and(|p| p.step == PracticeStep::Answering)
+        {
             return;
         }
         let mic_live = self.listen.as_ref().is_some_and(|s| !s.live.is_empty());
@@ -141,9 +164,13 @@ impl Actor {
     pub(super) fn begin_scoring(&mut self) {
         let prefs = self.prefs();
         let (question, answer, gen, cancel) = {
-            let Some(p) = self.practice.as_mut() else { return };
+            let Some(p) = self.practice.as_mut() else {
+                return;
+            };
             p.flush_deadline = None;
-            let Some(q) = p.questions.get(p.current).cloned() else { return };
+            let Some(q) = p.questions.get(p.current).cloned() else {
+                return;
+            };
             (q, p.answer_text(), p.gen, p.cancel.clone())
         };
         self.listen = None;
@@ -151,8 +178,14 @@ impl Actor {
             self.emit_error(ProctalError::NoAnswerCaptured);
             return self.enter_answering(true);
         }
-        let setup = practice::scoring_request(&prefs, &self.docs(), &question, &answer)
-            .and_then(|req| self.providers.answer(&prefs).map(|p| (req, p)));
+        let setup = practice::scoring_request(
+            &prefs,
+            &self.docs(),
+            &question,
+            &answer,
+            prefs.practice_follow_ups,
+        )
+        .and_then(|req| self.providers.answer(&prefs).map(|p| (req, p)));
         let (req, provider) = match setup {
             Ok(x) => x,
             Err(e) => {
@@ -163,27 +196,49 @@ impl Actor {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             let result = match collect(provider, req, cancel).await {
-                Ok(text) => practice::parse_feedback(&text, question.index),
+                Ok(text) => practice::parse_feedback(&text, question.index)
+                    .map(|fb| (fb, practice::parse_follow_up(&text))),
                 Err(e) => Err(e),
             };
             let _ = tx.send(Msg::Scored { gen, result });
         });
     }
 
-    pub(super) fn on_scored(&mut self, gen: u64, result: Result<PracticeFeedback>) {
-        if !self.practice.as_ref().is_some_and(|p| p.gen == gen && p.step == PracticeStep::Scoring) {
+    pub(super) fn on_scored(
+        &mut self,
+        gen: u64,
+        result: Result<(PracticeFeedback, Option<String>)>,
+    ) {
+        if !self
+            .practice
+            .as_ref()
+            .is_some_and(|p| p.gen == gen && p.step == PracticeStep::Scoring)
+        {
             return;
         }
         match result {
-            Ok(fb) => {
+            Ok((fb, follow_up)) => {
                 let (question, answer) = {
                     let p = self.practice.as_mut().expect("checked above");
                     p.step = PracticeStep::Feedback;
+                    p.follow_up = follow_up;
                     (
-                        p.questions.get(p.current).map(|q| q.text.clone()).unwrap_or_default(),
+                        p.questions
+                            .get(p.current)
+                            .map(|q| q.text.clone())
+                            .unwrap_or_default(),
                         p.answer_text(),
                     )
                 };
+                // Seed the chat so a FollowUp on this feedback has the question, the answer and
+                // the critique as context (this replaces any live-answer context).
+                self.conversation = Conversation::new();
+                self.conversation.push(
+                    format!(
+                        "Practice interview question: {question}\n\nMy spoken answer:\n{answer}"
+                    ),
+                    practice::feedback_digest(&fb),
+                );
                 self.last_answer = Some(fb.model_answer.clone());
                 self.emit(EngineEvent::Practice(PracticeEvent::Feedback(fb.clone())));
                 if self.prefs().save_history {
@@ -208,7 +263,30 @@ impl Actor {
     }
 
     pub(super) fn next_question(&mut self) {
-        let Some(p) = self.practice.as_mut().filter(|p| p.step == PracticeStep::Feedback) else { return };
+        if !self
+            .practice
+            .as_ref()
+            .is_some_and(|p| p.step == PracticeStep::Feedback)
+        {
+            return;
+        }
+        self.cancel_answer();
+        let Some(p) = self.practice.as_mut() else {
+            return;
+        };
+        if let Some(text) = p.follow_up.take() {
+            // The follow-up shares its parent's number and does not count toward `total`.
+            if let Some(parent) = p.questions.get(p.current).cloned() {
+                let follow = PracticeQuestion {
+                    index: parent.index,
+                    total: parent.total,
+                    text,
+                    category: parent.category.clone(),
+                    follow_up_of: Some(parent.index),
+                };
+                p.questions.insert(p.current + 1, follow);
+            }
+        }
         if p.current + 1 < p.questions.len() {
             p.current += 1;
             self.show_question();
@@ -218,6 +296,7 @@ impl Actor {
     }
 
     pub(super) fn end_practice(&mut self) {
+        self.cancel_answer();
         if let Some(p) = self.practice.take() {
             p.cancel.cancel();
         }
@@ -235,21 +314,5 @@ pub(super) fn upsert_turn(turns: &mut Vec<(u64, String)>, turn: &CaptionTurn) {
     match turns.iter_mut().find(|(id, _)| *id == turn.id) {
         Some(slot) => slot.1 = turn.text.clone(),
         None => turns.push((turn.id, turn.text.clone())),
-    }
-}
-
-/// Runs a structured (non-streamed to the UI) request and returns the whole text.
-async fn collect(provider: Arc<dyn AnswerProvider>, req: AnswerRequest, cancel: CancellationToken) -> Result<String> {
-    let mut stream = provider.stream(req, cancel.clone());
-    let mut out = String::new();
-    loop {
-        tokio::select! {
-            _ = cancel.cancelled() => return Err(ProctalError::Cancelled),
-            ev = stream.next() => match ev {
-                Some(Ok(AnswerEvent::Delta(t))) => out.push_str(&t),
-                Some(Ok(AnswerEvent::Done { .. })) | None => return Ok(out),
-                Some(Err(e)) => return Err(e),
-            }
-        }
     }
 }

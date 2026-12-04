@@ -85,6 +85,15 @@ impl AppState {
         Ok(p)
     }
 
+    /// Read-modify-write of the saved prefs for fields the shell owns (overlay bounds and
+    /// opacity), so a stale copy held by a window never overwrites them.
+    pub fn update_prefs(&self, f: impl FnOnce(&mut AppPreferences)) -> Result<(), ProctalError> {
+        let _gate = self.prefs_gate.lock().unwrap_or_else(|p| p.into_inner());
+        let mut p = self.prefs_snapshot();
+        f(&mut p);
+        self.save_prefs(p).map(|_| ())
+    }
+
     pub fn list_documents(&self) -> Result<Vec<ContextDocument>, ProctalError> {
         self.documents.load()
     }

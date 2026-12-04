@@ -7,8 +7,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager};
 
-use crate::state::AppState;
 use crate::shell;
+use crate::state::AppState;
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let overlay = MenuItem::with_id(app, "show_overlay", "Show overlay", true, None::<&str>)?;
@@ -28,7 +28,10 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             match event.id().as_ref() {
                 "show_overlay" => shell::show_overlay(app),
                 "open_main" => shell::show_main(app),
-                "practice" => state().perform(UserAction::StartPractice { count: None, mix: None }),
+                "practice" => state().perform(UserAction::StartPractice {
+                    count: None,
+                    mix: None,
+                }),
                 "listen" => state().perform(UserAction::ToggleListening),
                 "quit" => {
                     state().engine.shutdown();

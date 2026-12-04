@@ -40,7 +40,13 @@ pub fn harden<'a, R: Runtime, M: tauri::Manager<R>>(
 pub fn validate_link(raw: &str) -> Option<Url> {
     let url = Url::parse(raw.trim()).ok()?;
     match url.scheme() {
-        "https" if url.host_str().is_some() && url.username().is_empty() && url.password().is_none() => Some(url),
+        "https"
+            if url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            Some(url)
+        }
         "mailto" => Some(url),
         _ => None,
     }

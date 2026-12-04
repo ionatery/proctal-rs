@@ -4,4 +4,9 @@
  * Global shortcuts (max 5, PLAN §2). Tauri accelerator strings, e.g. "CmdOrCtrl+Shift+Space".
  * `None` = unbound.
  */
-export type HotkeyMap = { show_hide: string | null, listen: string | null, answer: string | null, capture: string | null, practice: string | null, };
+export type HotkeyMap = { show_hide: string | null, listen: string | null, answer: string | null, capture: string | null, practice: string | null, 
+/**
+ * Enters "adjust overlay" mode: arrows move, Shift+arrows resize, +/- opacity,
+ * Enter/Esc exits. Arrow keys are registered only while the mode is active.
+ */
+adjust_overlay: string | null, };
