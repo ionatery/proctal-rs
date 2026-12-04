@@ -103,8 +103,6 @@
   .head:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .meta { color: var(--text-2); font-size: 12px; }
-  .chev { color: var(--text-2); transition: transform var(--dur-morph) var(--ease-spring); }
-  .chev.open { transform: rotate(90deg); }
   .body { padding: 0 var(--s4) var(--s4); }
   .wrap { flex-wrap: wrap; }
 </style>

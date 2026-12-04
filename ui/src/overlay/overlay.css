@@ -1,5 +1,8 @@
-/* Overlay. One glass panel + the More tray (2 glass surfaces). Everything else is tinted, not blurred. */
+/* Overlay. One glass panel + the More tray (2 glass surfaces). Everything else is tinted, not blurred.
+   Liquid-glass treatment is layered CSS only: translucency + saturation + sheen + edge light (no SVG filters). */
 .overlay {
+  --glow: var(--listening);
+  isolation: isolate;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -9,14 +12,60 @@
   padding: var(--s3);
   gap: var(--s2);
   container: ov / inline-size;
-  transition: border-color var(--dur-morph) var(--ease), box-shadow var(--dur-morph) var(--ease);
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
-/* Live state: the panel edge warms to ember while listening or answering. */
-.overlay:is(:has(.listen.on), [data-phase='Answering'], [data-phase='Practice']) {
-  border-color: color-mix(in srgb, var(--ember) 38%, var(--hairline));
-}
+/* Specificity beats .glass regardless of stylesheet order. */
+.overlay.glass { background: var(--sheen), var(--panel-bg); }
 
-.toolbar { display: flex; align-items: center; gap: var(--s2); flex: none; }
+/* Live state: the panel edge warms to ember while answering; listening keeps a green edge. */
+.overlay[data-phase='Answering'], .overlay[data-phase='Practice'] { --glow: var(--ember); border-color: color-mix(in srgb, var(--ember) 38%, var(--hairline)); }
+.overlay[data-phase='Listening'] { border-color: color-mix(in srgb, var(--listening) 34%, var(--hairline)); }
+
+/* Glow behind the capsule. Opacity follows --level while listening; the slow breathe (transform only)
+   runs only in that state, so nothing animates while idle. */
+.glow {
+  --level: 0;
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 150px;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(70% 100% at 28% 0, color-mix(in srgb, var(--glow) 42%, transparent), transparent 72%);
+  opacity: 0;
+  transform: scale(0.92);
+  transform-origin: 28% 0;
+  transition: opacity var(--dur-3) var(--ease), transform var(--dur-3) var(--spring-soft);
+}
+.overlay[data-phase='Listening'] .glow {
+  opacity: calc(0.3 + var(--level) * 0.7);
+  transform: none;
+  transition: opacity 90ms linear;
+  animation: breathe var(--dur-breathe) ease-in-out infinite;
+}
+.overlay:is([data-phase='Answering'], [data-phase='Practice']) .glow { opacity: 0.55; transform: none; }
+@keyframes breathe { 50% { transform: scale(1.08) translateY(-3px); } }
+
+/* Floating capsule: inner highlight, specular top edge, depth shadow. */
+.toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--sheen), color-mix(in srgb, var(--surface-raised) 38%, transparent);
+  border: var(--hair) solid var(--hairline);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.1), 0 8px 18px -8px rgb(0 0 0 / 0.38);
+}
+.toolbar::after {
+  content: '';
+  position: absolute;
+  inset: 0 18px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--glass-highlight) 25%, var(--glass-highlight) 75%, transparent);
+  pointer-events: none;
+}
 .grow { flex: 1; align-self: stretch; min-width: 4px; }
 
 .pill {
@@ -29,22 +78,18 @@
   border-radius: var(--r-pill);
   padding: 0 12px;
   white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-morph) var(--ease-spring);
+  transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), transform var(--dur-2) var(--spring), filter var(--dur-1) var(--ease);
 }
-.pill:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); }
-.pill:active:not(:disabled) { background: color-mix(in srgb, var(--text) 17%, transparent); }
+.pill:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.pill:active:not(:disabled) { transform: scale(0.96); }
+.pill:not(.primary):active:not(:disabled) { background: color-mix(in srgb, var(--text) 17%, transparent); }
 .pill:disabled { opacity: 0.45; }
 .pill.icon-only { padding: 0; width: 30px; justify-content: center; }
-.pill.primary {
-  background: var(--ember-fill);
-  border-color: transparent;
-  color: var(--ember-ink);
-  font-weight: 600;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 1px 2px rgb(0 0 0 / 0.2);
-}
-.pill.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ember-fill) 90%, var(--text)); }
-.pill.primary:active:not(:disabled) { background: color-mix(in srgb, var(--ember-fill) 80%, var(--text)); }
-.pill.listen.on { border-color: color-mix(in srgb, var(--listening) 60%, transparent); background: color-mix(in srgb, var(--listening) 14%, transparent); }
+.pill.primary { border-color: transparent; }
+/* Inside the capsule, secondary pills are bare until hovered. */
+.toolbar .pill:not(.primary) { background: transparent; border-color: transparent; }
+.toolbar .pill:not(.primary):hover:not(:disabled) { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.toolbar .pill.listen.on { border-color: color-mix(in srgb, var(--listening) 55%, transparent); background: color-mix(in srgb, var(--listening) 16%, transparent); }
 .icon { flex: none; }
 
 /* Narrow overlay: labels collapse to icons, in two steps. */
@@ -62,16 +107,15 @@
 
 /* Level dot: --listening is reserved for this element. The ring pulses only while live. */
 .dot {
-  --level: 0;
   position: relative;
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--text) 35%, transparent);
-  transform: scale(calc(1 + var(--level) * 0.55));
-  transition: transform 50ms linear, background var(--dur-morph) var(--ease);
+  transform: scale(calc(1 + var(--level, 0) * 0.55));
+  transition: transform 50ms linear, background var(--dur-2) var(--ease);
 }
-.dot.live { background: var(--listening); }
+.dot.live { background: var(--listening); box-shadow: 0 0 8px color-mix(in srgb, var(--listening) 70%, transparent); }
 .dot.live::after {
   content: '';
   position: absolute;
@@ -79,7 +123,7 @@
   border-radius: 50%;
   border: 1.5px solid var(--listening);
   opacity: 0;
-  animation: pulse var(--dur-pulse) var(--ease) infinite;
+  animation: pulse 1800ms var(--ease) infinite;
 }
 @keyframes pulse {
   from { transform: scale(0.6); opacity: 0.7; }
@@ -100,7 +144,7 @@
   transform-origin: top right;
   opacity: 0;
   transform: scale(0.94) translateY(-6px);
-  transition: opacity var(--dur-morph) var(--ease), transform var(--dur-morph) var(--ease-spring), display var(--dur-morph) allow-discrete, overlay var(--dur-morph) allow-discrete;
+  transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--spring), display var(--dur-2) allow-discrete, overlay var(--dur-2) allow-discrete;
 }
 .tray[popover]:popover-open { opacity: 1; transform: none; }
 @starting-style {
@@ -135,14 +179,20 @@
 .rail-toggle { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s2); width: 100%; padding: 6px var(--s3); color: var(--text-2); font-size: 12px; cursor: default; }
 .rail-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-group); }
 .rail-toggle .status { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
-.chev { display: inline-block; transition: transform var(--dur-morph) var(--ease-spring); }
-.chev.open { transform: rotate(90deg); }
-.rail-list { max-height: 108px; padding: 0 var(--s3) var(--s2); font-size: 13px; text-wrap: pretty; }
+.rail-list {
+  max-height: 108px;
+  padding: var(--s1) var(--s3) var(--s2);
+  font-size: var(--fs-base);
+  text-wrap: pretty;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
+}
 .cap { margin: 0 0 4px; }
 .cap b { color: var(--text-2); font-weight: 600; margin-inline-end: 6px; }
 .cap.me b { color: var(--ember); }
-.cap.partial { opacity: 0.72; }
-.cap { animation: reveal var(--dur-reveal) var(--ease) both; }
+.cap { animation: reveal var(--dur-2) var(--ease) both; transition: opacity var(--dur-2) var(--ease), color var(--dur-2) var(--ease); }
+.cap.partial { opacity: 0.7; }
 
 .empty { color: var(--text-2); margin: 0; }
 
@@ -150,7 +200,20 @@
 .answer:has(> .empty.big) { display: grid; place-items: center; }
 .empty.big { display: grid; justify-items: center; gap: var(--s2); text-align: center; text-wrap: balance; max-width: 30ch; padding: var(--s5) 0; }
 .empty.big p { margin: 0; font-size: 15px; line-height: 1.4; }
-.empty.big .icon { color: var(--ember); opacity: 0.85; }
+.empty.big { animation: reveal var(--dur-3) var(--ease) both; }
+.empty.big p { color: var(--text-2); }
+.empty.big b { color: var(--text); font-weight: 600; }
+.orb {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin-bottom: var(--s1);
+  border-radius: 50%;
+  color: var(--ember);
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--ember) 30%, transparent), color-mix(in srgb, var(--ember) 8%, transparent) 70%);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), 0 0 0 var(--hair) color-mix(in srgb, var(--ember) 30%, transparent), 0 8px 22px -8px color-mix(in srgb, var(--ember) 55%, transparent);
+}
 .empty.thinking { width: min(100%, 32ch); justify-items: stretch; }
 .skeleton {
   height: 12px; border-radius: 6px;
@@ -160,10 +223,6 @@
 .skeleton.short { width: 60%; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
-.thumbs { display: flex; gap: var(--s2); flex: none; overflow-x: auto; padding-top: 6px; }
-.thumb { position: relative; display: inline-block; }
-.thumb img { height: 48px; width: auto; border-radius: var(--r-control); border: var(--hair) solid var(--hairline-strong); display: block; box-shadow: var(--shadow-1); }
-.thumb .x { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: var(--text); color: var(--surface); line-height: 1; padding: 0; }
 
 .notice { display: flex; align-items: center; gap: var(--s3); justify-content: space-between; padding: var(--s2) var(--s3); border: var(--hair) solid var(--critique); background: color-mix(in srgb, var(--critique) 9%, transparent); border-radius: var(--r-group); flex: none; text-wrap: pretty; }
 
@@ -171,25 +230,29 @@
 .practice { flex: none; display: flex; align-items: center; gap: var(--s4); padding: var(--s2) var(--s1); }
 .practice-text { flex: 1; min-width: 0; }
 .practice-text p { margin: 2px 0 0; font-size: 16px; line-height: 1.35; text-wrap: balance; }
-.chip { color: var(--ember); font-weight: 600; font-size: 12px; letter-spacing: 0.01em; }
 
 /* Answer surface: calm; edges fade into the glass instead of hard-clipping. */
 .answer {
   flex: 1;
+  position: relative;
   min-height: 0;
   padding: var(--s3) var(--s3) var(--s4);
   border-radius: var(--r-group);
   /* Reading layer: keeps text >= 4.5:1 over any backdrop. */
-  background: color-mix(in srgb, var(--surface-raised) 45%, transparent);
+  background: var(--read-layer);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 10px, #000 calc(100% - 22px), transparent 100%);
 }
 .question { margin: 0 0 var(--s3); color: var(--text-2); font-size: 13px; text-wrap: balance; }
 
 
-.jump { position: absolute; bottom: var(--s4); right: var(--s4); box-shadow: var(--shadow-2); animation: reveal var(--dur-morph) var(--ease-spring) both; }
+.jump { position: absolute; bottom: var(--s4); right: var(--s4); box-shadow: var(--shadow-2); animation: reveal var(--dur-2) var(--spring) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .dot.live::after, .skeleton { animation: none; }
+  .dot.live::after, .skeleton, .glow { animation: none; }
   .tray[popover], .tray[popover]:popover-open { transition: none; }
 }
+
+/* Image drop target */
+.overlay.dropping { outline: 2px dashed var(--ember); outline-offset: -6px; }
+.drop-hint { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; font-size: 15px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: inherit; }

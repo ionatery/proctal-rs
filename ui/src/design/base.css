@@ -11,8 +11,10 @@ body {
   margin: 0;
   height: 100%;
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.4;
+  font-optical-sizing: auto;
+  font-kerning: normal;
   color: var(--text);
   background: transparent;
   -webkit-font-smoothing: antialiased;
@@ -26,9 +28,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The main window is a solid system window; the overlay body stays transparent for glass. */
+/* The main window is a solid system window unless native glass is active (see tokens.css); the overlay body stays transparent. */
 body[data-surface='main'] {
-  background: var(--surface);
+  background: var(--window-bg);
 }
 
 #app {
@@ -79,7 +81,26 @@ button {
 .scroll::-webkit-scrollbar-track { background: transparent; }
 
 /* Same-document view transitions (sidebar pages, tray morph). Fast cross-fade; off under reduced motion. */
-::view-transition-group(*) { animation-duration: var(--dur-morph); animation-timing-function: var(--ease); }
+::view-transition-group(*) { animation-duration: var(--dur-2); animation-timing-function: var(--ease); }
+
+/* Numbers that change (timers, scores, levels) must not jiggle. */
+.tnum { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum'; }
+
+/* Shared: spring-rotated disclosure chevron and the one entrance keyframe. */
+.chev { display: inline-block; color: var(--text-2); transition: transform var(--dur-2) var(--spring); }
+.chev.open { transform: rotate(90deg); }
+@keyframes pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes reveal { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* Primary action recipe shared by .pill.primary (overlay) and .btn (main). */
+.pill.primary, .btn {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--ember-fill) 92%, white), var(--ember-fill));
+  color: var(--ember-ink);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(0 0 0 / 0.2), 0 4px 10px color-mix(in srgb, var(--ember-fill) 22%, transparent);
+}
+.pill.primary:hover:not(:disabled), .btn:hover:not(:disabled) { filter: brightness(1.06); }
+.pill.primary:active:not(:disabled), .btn:active:not(:disabled) { filter: brightness(0.94); transform: scale(0.97); }
 
 .sr-only {
   position: absolute;

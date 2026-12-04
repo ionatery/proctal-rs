@@ -2,7 +2,7 @@
 import type { HotkeyMap } from '../bindings/HotkeyMap';
 
 export type KeyInput = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>;
-export type Captured = { ok: true; accelerator: string } | { ok: false; reason: string } | { ok: 'pending' } | { ok: 'cancel' };
+type Captured = { ok: true; accelerator: string } | { ok: false; reason: string } | { ok: 'pending' } | { ok: 'cancel' };
 
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/;
 
@@ -14,7 +14,7 @@ const NAMED: Record<string, string> = {
 };
 
 /** The physical key (layout- and Shift-independent), or null for keys we don't accept. */
-export function keyName(code: string): string | null {
+function keyName(code: string): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;

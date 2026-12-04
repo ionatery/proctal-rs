@@ -63,6 +63,7 @@ impl SpeechGate {
     }
 
     /// True when audio has been appended and not yet committed.
+    #[cfg(test)]
     pub fn has_uncommitted(&self) -> bool {
         self.buffered_ms > 0
     }

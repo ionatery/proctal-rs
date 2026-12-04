@@ -19,7 +19,6 @@ pub enum EndpointError {
 }
 
 impl From<EndpointError> for ProctalError {
-    // PROPOSAL: a dedicated `ProctalError::InvalidEndpoint(String)` variant.
     fn from(e: EndpointError) -> Self {
         ProctalError::InvalidEndpoint(e.to_string())
     }

@@ -16,6 +16,7 @@
     "allow-secret-has",
     "allow-test-connection",
     "allow-open-link",
+    "allow-add-image",
     "allow-list-devices",
     "allow-list-documents",
     "allow-import-document",

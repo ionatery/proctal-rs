@@ -26,6 +26,8 @@ pub struct AppState {
     prefs_tx: watch::Sender<AppPreferences>,
     /// Serialises read-modify-write on the documents file.
     docs_gate: Mutex<()>,
+    /// Serialises prefs saves (hotkey re-registration plus the file write).
+    pub prefs_gate: Mutex<()>,
 }
 
 impl AppState {
@@ -62,6 +64,7 @@ impl AppState {
             prefs,
             prefs_tx,
             docs_gate: Mutex::new(()),
+            prefs_gate: Mutex::new(()),
         })
     }
 

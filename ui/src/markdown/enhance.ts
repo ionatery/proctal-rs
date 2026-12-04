@@ -23,10 +23,6 @@ export function onEnhanced(cb: () => void): () => void {
   return () => listeners.delete(cb);
 }
 
-export function enhancersReady(): boolean {
-  return katex !== null && highlighter !== null;
-}
-
 export function loadEnhancers(): Promise<void> {
   loading ??= Promise.all([import('katex'), import('./highlighter'), import('katex/dist/katex.min.css')]).then(([k, h]) => {
     katex = k.default;

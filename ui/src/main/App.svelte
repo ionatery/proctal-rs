@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from '../design/Icon.svelte';
+  import ImageStrip from '../design/ImageStrip.svelte';
+  import { listenForImages } from '../design/imageInput';
   import type { IconName } from '../design/icons';
   import { transition } from '../design/vt';
   import { getPrefs, phase, secretHas, setPrefs, subscribe, type AppPreferences } from '../ipc';
-  import { OverlayStore } from '../overlay/store.svelte';
+  import Toaster from './Toaster.svelte';
+  import { toast } from './toast.svelte';
+  import { EngineStore } from '../state/engine.svelte';
   import ConnectionPage from './ConnectionPage.svelte';
   import AnswersPage from './pages/AnswersPage.svelte';
   import AudioPage from './pages/AudioPage.svelte';
@@ -41,15 +45,32 @@
   const current = $derived(all.find((s) => s.id === active)!);
   const go = (id: Id) => id !== active && transition(() => (active = id));
 
+  // Sliding pill: measured from the active item, moved with transform only. No transition on first paint.
+  let nav: HTMLElement | undefined = $state();
+  let pill = $state({ y: 0, h: 0, ready: false });
+  $effect(() => {
+    active;
+    const el = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!el) return;
+    pill.y = el.offsetTop;
+    pill.h = el.offsetHeight;
+    requestAnimationFrame(() => (pill.ready = true));
+  });
+
   // Preferences: render and forward only; the engine owns validation.
   let prefs = $state<AppPreferences | null>(null);
-  let prefsError = $state('');
+  // The UI updates at once; the save is debounced so dragging a slider is one write, not one per tick.
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function patch(change: Partial<AppPreferences>) {
     if (!prefs) return;
     prefs = { ...prefs, ...change };
-    prefsError = '';
-    setPrefs($state.snapshot(prefs) as AppPreferences).catch((e) => (prefsError = e instanceof Error ? e.message : String(e)));
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      if (!prefs) return;
+      setPrefs($state.snapshot(prefs) as AppPreferences).catch((e) => toast(e instanceof Error ? e.message : String(e), 'err'));
+    }, 250);
   }
+  let dropping = $state(false);
 
   // First run: no endpoint or no key. "Skip" and "Finish" are remembered in this webview's storage (UI-only flag).
   const ONBOARDED = 'proctal.onboarded';
@@ -64,7 +85,7 @@
   }
 
   // One engine subscription for the window's lifetime, so a practice session survives page changes.
-  const store = new OverlayStore();
+  const store = new EngineStore();
   onMount(() => {
     void getPrefs().then(async (p) => {
       prefs = p;
@@ -76,16 +97,21 @@
       }
       if (!done && (!p.endpoint.trim() || !(await secretHas('api-key')))) onboarding = true;
     });
-    const offs = [subscribe(store.apply), phase(store.applyPhase)];
+    const offs = [subscribe(store.apply), phase(store.applyPhase), listenForImages((m) => toast(m, 'err'), (over) => (dropping = over))];
     return () => offs.forEach((off) => off());
   });
 </script>
 
+<Toaster />
+{#if dropping}
+  <div class="drop-hint" aria-hidden="true">Drop an image to attach it to the next answer</div>
+{/if}
 {#if onboarding && prefs}
   <OnboardingPage {prefs} onsaved={(p) => (prefs = p)} onfinish={finishOnboarding} />
 {:else}
   <div class="shell">
-    <nav class="sidebar" aria-label="Sections">
+    <nav class="sidebar" aria-label="Sections" bind:this={nav}>
+      <span class="pill-ind" class:ready={pill.ready} style:--iy="{pill.y}px" style:--ih="{pill.h}px" aria-hidden="true"></span>
       <div class="drag" data-tauri-drag-region></div>
       {#each groups as g}
         <ul>
@@ -104,7 +130,7 @@
       <div class="page">
         <h1>{current.label}</h1>
         <p class="blurb">{current.blurb}</p>
-        {#if prefsError}<p class="status" data-err role="alert">{prefsError}</p>{/if}
+        <ImageStrip images={store.images} label="Images attached to the next answer" />
 
         {#if active === 'context'}
           <ContextPage />

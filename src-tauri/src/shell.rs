@@ -1,0 +1,371 @@
+//! Window creation and overlay behaviour.
+//!
+//! Windows overlay: `focusable(false)` (tao maps it to WS_EX_NOACTIVATE), a subclass that
+//! answers WM_MOUSEACTIVATE with MA_NOACTIVATE, and `SW_SHOWNOACTIVATE`. The overlay becomes
+//! focusable only while the question editor is focused. After creation, tao's flags say
+//! "visible, not focusable" forever and we never call tao's show/hide/set_focusable on the
+//! overlay: a tao style diff while its flags disagree with reality strips WS_VISIBLE. We
+//! toggle WS_EX_NOACTIVATE and visibility with raw Win32 calls, never call `set_focus` on
+//! show, and never use
+//! content protection or display affinity: the overlay is visible to screen capture.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+
+use crate::{glass, security};
+
+pub const OVERLAY: &str = "overlay";
+pub const MAIN: &str = "main";
+
+/// True while the question editor needs real activation.
+static EDITOR_FOCUS: AtomicBool = AtomicBool::new(false);
+
+/// Builds every window declared in `tauri.conf.json` (`create: false`) so each gets the
+/// navigation guard and new-window denial, which config-created windows cannot have.
+pub fn create_all(app: &AppHandle, reduce_transparency: bool) -> tauri::Result<()> {
+    let configs = app.config().app.windows.clone();
+    for cfg in &configs {
+        let mut b = WebviewWindowBuilder::from_config(app, cfg)?;
+        b = security::harden(b);
+        // The glass mode is known only after the window exists; setup runs on the main thread,
+        // so no page-load event can fire before the cell is filled.
+        let glass_mode = Arc::new(Mutex::new(glass::NONE));
+        let glass_cell = glass_mode.clone();
+        b = b.on_page_load(move |w, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                if reduce_transparency {
+                    let _ = w.eval("document.documentElement.setAttribute('data-reduce-transparency','')");
+                }
+                let mode = glass_cell.lock().map(|m| *m).unwrap_or(glass::NONE);
+                let _ = w.eval(format!("document.documentElement.dataset.glass='{mode}'"));
+            }
+        });
+        // Debug builds only: `PROCTAL_CDP_PORT=9222` exposes the WebView2 DevTools protocol
+        // for automated UI tests. Every webview must get identical args (shared environment).
+        #[cfg(all(debug_assertions, windows))]
+        if let Ok(port) = std::env::var("PROCTAL_CDP_PORT") {
+            if port.parse::<u16>().is_ok() {
+                b = b.additional_browser_args(&format!(
+                    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+                ));
+            }
+        }
+        let is_overlay = cfg.label == OVERLAY;
+        // macOS main window: transparent so the sidebar's vibrancy shows (UI paints the rest solid).
+        #[cfg(target_os = "macos")]
+        if !is_overlay {
+            b = b.transparent(true);
+        }
+        if is_overlay {
+            b = b.focusable(false).focused(false);
+            // Windows: tao must believe the overlay is visible for its whole life. If its
+            // VISIBLE flag is false while we show the window with raw Win32 calls, any later
+            // tao style diff strips WS_VISIBLE (the "Ask hides the overlay" bug) and tao's
+            // hide()/set_focus() become no-ops. So tao shows it once, without activation
+            // (`focused(false)` → SW_SHOWNOACTIVATE), and we hide it right away with SW_HIDE.
+            // From then on, visibility and WS_EX_NOACTIVATE are managed only in `win`.
+            #[cfg(windows)]
+            {
+                b = b.visible(true);
+            }
+        }
+        let w = b.build()?;
+        if is_overlay {
+            #[cfg(windows)]
+            {
+                win::install_subclass(&w);
+                win::hide(&w);
+            }
+        }
+        // Native glass goes on after creation (and after the Windows hide above) and never
+        // touches focus or visibility.
+        let mode = glass::apply(&w, is_overlay, reduce_transparency);
+        if let Ok(mut m) = glass_mode.lock() {
+            *m = mode;
+        };
+        if !is_overlay {
+            install_main_close(&w);
+        }
+        #[cfg(target_os = "macos")]
+        if is_overlay {
+            mac::make_overlay_panel(&w);
+        }
+    }
+    Ok(())
+}
+
+/// Closing the main window (X, Alt+F4, Cmd+W) hides it instead of destroying it, on every OS,
+/// so the tray's "Open Proctal", the overlay's button, a second launch and `show_main_window`
+/// can always bring it back. The app quits only from the tray menu.
+fn install_main_close(w: &tauri::WebviewWindow) {
+    let app = w.app_handle().clone();
+    let win = w.clone();
+    w.on_window_event(move |ev| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+            api.prevent_close();
+            let _ = win.hide();
+            // macOS: drop the Dock icon and Cmd-Tab entry again.
+            #[cfg(target_os = "macos")]
+            mac::set_policy(&app, false);
+            #[cfg(not(target_os = "macos"))]
+            let _ = &app;
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_init_policy(app: &AppHandle) {
+    mac::set_policy(app, false);
+}
+
+pub fn show_main(app: &AppHandle) {
+    // Dock icon and Cmd-Tab entry while the main window is open.
+    #[cfg(target_os = "macos")]
+    mac::set_policy(app, true);
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+pub fn show_overlay(app: &AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        #[cfg(windows)]
+        win::show_no_activate(&w);
+        #[cfg(target_os = "macos")]
+        mac::show_panel(&app2);
+        // No set_focus here, ever.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = w.show();
+    });
+}
+
+pub fn hide_overlay(app: &AppHandle) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        EDITOR_FOCUS.store(false, Ordering::SeqCst);
+        #[cfg(windows)]
+        {
+            win::set_no_activate(&w, true);
+            win::hide(&w);
+        }
+        #[cfg(target_os = "macos")]
+        mac::hide_panel(&app2);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = w.hide();
+    });
+}
+
+pub fn toggle_overlay(app: &AppHandle) {
+    match app.get_webview_window(OVERLAY) {
+        Some(w) if w.is_visible().unwrap_or(false) => hide_overlay(app),
+        Some(_) => show_overlay(app),
+        None => {}
+    }
+}
+
+/// `true`: the overlay becomes focusable and takes focus (typing in the editor).
+/// `false`: back to non-activating.
+pub fn set_editor_focus(app: &AppHandle, focused: bool) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = app2.get_webview_window(OVERLAY) else { return };
+        EDITOR_FOCUS.store(focused, Ordering::SeqCst);
+        // Windows: toggle WS_EX_NOACTIVATE directly; never tao's set_focusable (see create_all).
+        #[cfg(windows)]
+        win::set_no_activate(&w, !focused);
+        // macOS: canBecomeKey toggle (Spotlight pattern); never set_focus.
+        #[cfg(target_os = "macos")]
+        mac::set_key(&app2, focused);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        {
+            if let Err(e) = w.set_focusable(focused) {
+                tracing::warn!(error = %e, "set_focusable failed");
+            }
+            if focused {
+                let _ = w.set_focus();
+            }
+        }
+    });
+}
+
+/// macOS overlay: a non-activating NSPanel (tauri-nspanel 2.1.1).
+///
+/// FALLBACK (PLAN risk 1, not built): tauri-nspanel converts the window with `object_setClass`,
+/// which has reported activation leaks on newer macOS betas. If that bites, replace this module
+/// with a small `objc2` `NSPanel` subclass (styleMask Borderless | NonactivatingPanel,
+/// `canBecomeKeyWindow` backed by `CAN_KEY`, level floating, same collection behaviour) that
+/// owns a `WKWebView` created by wry/tauri; keep these function signatures unchanged.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use tauri::{ActivationPolicy, AppHandle, WebviewWindow};
+    use tauri_nspanel::{tauri_panel, CollectionBehavior, ManagerExt, Panel, PanelLevel, StyleMask, WebviewWindowExt};
+
+    use super::OVERLAY;
+
+    /// Backs `canBecomeKeyWindow` of the overlay panel; true only while the editor is focused.
+    static CAN_KEY: AtomicBool = AtomicBool::new(false);
+
+    tauri_panel! {
+        panel!(OverlayPanel {
+            config: {
+                can_become_key_window: CAN_KEY.load(Ordering::SeqCst),
+                can_become_main_window: false,
+                is_floating_panel: true
+            }
+        })
+    }
+
+    /// Converts the (hidden) overlay window into a non-activating panel. Main thread, once.
+    pub fn make_overlay_panel(w: &WebviewWindow) {
+        // VERIFY: to_panel::<OverlayPanel>() signature/generics in tauri-nspanel 2.1.1.
+        let panel = match w.to_panel::<OverlayPanel>() {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::error!(error = %e, "NSPanel conversion failed; overlay stays a normal window");
+                return;
+            }
+        };
+        // Add to the existing mask, never replace it.
+        if let Err(e) = panel.add_style_mask(StyleMask::empty().nonactivating_panel().value()) {
+            tracing::warn!(error = %e, "could not add NonactivatingPanel");
+        }
+        // VERIFY: PanelLevel::value() returns i64 in 2.1.1.
+        panel.set_level(PanelLevel::Floating.value());
+        panel.set_collection_behavior(
+            CollectionBehavior::new()
+                .can_join_all_spaces()
+                .full_screen_auxiliary()
+                .ignores_cycle()
+                .value(),
+        );
+        panel.set_hides_on_deactivate(false);
+        panel.set_becomes_key_only_if_needed(true);
+        panel.hide();
+    }
+
+    pub fn show_panel(app: &AppHandle) {
+        if let Ok(p) = app.get_webview_panel(OVERLAY) {
+            p.show(); // orderFrontRegardless: no activation, no set_focus.
+        }
+    }
+
+    pub fn hide_panel(app: &AppHandle) {
+        CAN_KEY.store(false, Ordering::SeqCst);
+        if let Ok(p) = app.get_webview_panel(OVERLAY) {
+            p.resign_key_window();
+            p.hide();
+        }
+    }
+
+    /// Spotlight pattern: the panel may become key only while the editor needs typing.
+    pub fn set_key(app: &AppHandle, focused: bool) {
+        CAN_KEY.store(focused, Ordering::SeqCst);
+        let Ok(p) = app.get_webview_panel(OVERLAY) else { return };
+        if focused {
+            // VERIFY: a non-activating panel takes key status without activating the app.
+            p.make_key_window();
+        } else {
+            p.resign_key_window();
+        }
+    }
+
+    /// Regular policy (Dock icon, Cmd-Tab) while the main window is visible, else Accessory.
+    pub fn set_policy(app: &AppHandle, regular: bool) {
+        let p = if regular { ActivationPolicy::Regular } else { ActivationPolicy::Accessory };
+        if let Err(e) = app.set_activation_policy(p) {
+            tracing::warn!(error = %e, "set_activation_policy failed");
+        }
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::ffi::c_void;
+    use std::sync::atomic::Ordering;
+
+    use tauri::WebviewWindow;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE,
+        SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
+    };
+
+    use super::EDITOR_FOCUS;
+
+    fn raw(w: &WebviewWindow) -> Option<HWND> {
+        // Re-wrap the raw handle so it works whichever `windows` version tauri uses.
+        let h = w.hwnd().ok()?;
+        Some(HWND(h.0 as isize as *mut c_void))
+    }
+
+    unsafe extern "system" fn subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_MOUSEACTIVATE && !EDITOR_FOCUS.load(Ordering::SeqCst) {
+            // WebView2 child windows forward WM_MOUSEACTIVATE to this top-level window.
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        if msg == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(subclass_proc), id);
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    pub fn install_subclass(w: &WebviewWindow) {
+        let Some(hwnd) = raw(w) else { return };
+        // SAFETY: hwnd is the live top-level window of `w`, subclassed from the UI thread
+        // (setup runs there); the proc is a plain `extern "system"` fn.
+        let ok = unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), 0x50_52_43, 0) };
+        if !ok.as_bool() {
+            tracing::warn!("SetWindowSubclass failed; overlay may activate on click");
+        }
+    }
+
+    pub fn show_no_activate(w: &WebviewWindow) {
+        if let Some(hwnd) = raw(w) {
+            // SAFETY: valid HWND; called on the main thread.
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+
+    pub fn hide(w: &WebviewWindow) {
+        if let Some(hwnd) = raw(w) {
+            // SAFETY: valid HWND of a live window.
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+
+    /// Sets or clears WS_EX_NOACTIVATE without going through tao's style diff.
+    pub fn set_no_activate(w: &WebviewWindow, on: bool) {
+        let Some(hwnd) = raw(w) else { return };
+        // SAFETY: valid HWND; GWL_EXSTYLE read-modify-write of a single bit.
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let bit = WS_EX_NOACTIVATE.0 as isize;
+            let new = if on { ex | bit } else { ex & !bit };
+            if new != ex {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+            }
+        }
+    }
+}

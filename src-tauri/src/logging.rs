@@ -6,7 +6,10 @@ use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 
-pub struct LogGuard(#[allow(dead_code)] Option<WorkerGuard>);
+/// Keeps the non-blocking log writer flushing for the life of the app.
+pub struct LogGuard {
+    _writer: Option<WorkerGuard>,
+}
 
 pub fn init(app: &AppHandle) -> LogGuard {
     let dir = app
@@ -30,12 +33,12 @@ pub fn init(app: &AppHandle) -> LogGuard {
                 .try_init();
             std::panic::set_hook(Box::new(|info| tracing::error!("panic: {info}")));
             tracing::info!(log_dir = %dir.display(), "proctal starting");
-            LogGuard(Some(guard))
+            LogGuard { _writer: Some(guard) }
         }
         Err(e) => {
             eprintln!("log file unavailable: {e}");
             let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
-            LogGuard(None)
+            LogGuard { _writer: None }
         }
     }
 }

@@ -16,7 +16,7 @@ use crate::ProctalError;
 
 pub use documents::DocumentsStore;
 pub use history::HistoryStore;
-pub use prefs::PrefsStore;
+pub use prefs::{normalise_prefs, sanitize_prefs, PrefsStore, FONT_PX_MAX, FONT_PX_MIN};
 
 pub(crate) fn storage_err(context: &str, e: impl std::fmt::Display) -> ProctalError {
     ProctalError::Storage(format!("{context}: {e}"))
@@ -57,11 +57,11 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProctalError
 /// Moves an unreadable file aside so the app can start fresh without losing it.
 pub(crate) fn quarantine(path: &Path) {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let backup = path.with_file_name(format!("{name}.corrupt-{}", chrono_like_stamp()));
+    let backup = path.with_file_name(format!("{name}.corrupt-{}", unique_stamp()));
     let _ = fs::rename(path, backup);
 }
 
-fn chrono_like_stamp() -> String {
+fn unique_stamp() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -69,7 +69,8 @@ fn chrono_like_stamp() -> String {
     format!("{secs}-{}", &uuid::Uuid::new_v4().simple().to_string()[..6])
 }
 
-pub(crate) fn now_ms() -> i64 {
+/// Wall-clock milliseconds since the Unix epoch.
+pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)

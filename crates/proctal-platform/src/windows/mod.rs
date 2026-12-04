@@ -7,7 +7,6 @@ use crate::Platform;
 
 mod audio;
 mod capture;
-mod resample;
 mod secrets;
 mod system;
 

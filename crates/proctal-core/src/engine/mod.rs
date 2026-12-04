@@ -30,13 +30,18 @@ pub struct Engine {
 impl Engine {
     /// Spawns the actor on the current tokio runtime (must be called inside one).
     pub fn new(deps: EngineDeps) -> (Engine, EngineOutputs) {
+        Self::new_on(&tokio::runtime::Handle::current(), deps)
+    }
+
+    /// Spawns the actor on `runtime`; callable from any thread.
+    pub fn new_on(runtime: &tokio::runtime::Handle, deps: EngineDeps) -> (Engine, EngineOutputs) {
         let (tx, rx) = mpsc::unbounded_channel();
         let (events_tx, events_rx) = mpsc::channel(EVENT_CAPACITY);
         let (phase_tx, phase_rx) = watch::channel(SessionPhase::Idle);
         let (levels_tx, levels_rx) = watch::channel(Levels::default());
         let root = CancellationToken::new();
         let actor = actor::Actor::new(deps, tx.clone(), events_tx, phase_tx, levels_tx, root.clone());
-        tokio::spawn(actor.run(rx));
+        runtime.spawn(actor.run(rx));
         (
             Engine { tx, root },
             EngineOutputs { phase: phase_rx, levels: levels_rx, events: events_rx },

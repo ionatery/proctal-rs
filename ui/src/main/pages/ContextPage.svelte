@@ -48,7 +48,7 @@
 </script>
 
 <div class="actions">
-  <input bind:this={fileInput} class="sr-only" type="file" multiple accept=".pdf,.docx,.txt,.md,.rtf" aria-label="Import documents" tabindex="-1" onchange={onFiles} />
+  <input bind:this={fileInput} class="sr-only" type="file" multiple accept=".pdf,.docx,.txt,.md" aria-label="Import documents" tabindex="-1" onchange={onFiles} />
   <button class="btn" type="button" disabled={importing} onclick={() => fileInput?.click()}>{importing ? 'Importing…' : 'Import file'}</button>
   <button class="btn ghost" type="button" disabled={pasting} onclick={() => (pasting = true)}>Paste text</button>
   <span class="status">PDF, Word, text or Markdown, up to 10 MB. Text is read on this computer.</span>

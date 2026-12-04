@@ -15,7 +15,7 @@ export * from './data';
 
 type Unsubscribe = () => void;
 
-export const CHUNK_INTERVAL_MS = 30;
+const CHUNK_INTERVAL_MS = 30;
 
 const eventSubs = new Set<(e: EngineEvent) => void>();
 const phaseSubs = new Set<(p: SessionPhase) => void>();
@@ -204,7 +204,12 @@ export async function perform(action: UserAction): Promise<void> {
       emit({ kind: 'Clipboard', data: lastAnswer });
       break;
     case 'ClearImages':
-      emit({ kind: 'Images', data: [] });
+      images = [];
+      emit({ kind: 'Images', data: images });
+      break;
+    case 'RemoveImage':
+      images = images.filter((i) => i.id !== action.id);
+      emit({ kind: 'Images', data: images });
       break;
     case 'StartPractice':
       practice = { total: Math.min(10, Math.max(1, action.count ?? 3)), index: 0, remaining: 0, timers: [], answer: '' };
@@ -285,9 +290,16 @@ export async function testConnection(p: AppPreferences, target: 'answer' | 'tran
   }
   return 420;
 }
+let images: Extract<EngineEvent, { kind: 'Images' }>['data'] = [];
+export async function addImage(bytes: Uint8Array): Promise<void> {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+  images = [...images, { id: crypto.randomUUID(), data_url: url, width: 160, height: 100 }];
+  emit({ kind: 'Images', data: images });
+}
 export async function captureScreen(): Promise<void> {
   const svg = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='100'><rect width='160' height='100' fill='%23666'/></svg>";
-  emit({ kind: 'Images', data: [{ id: crypto.randomUUID(), data_url: svg, width: 160, height: 100 }] });
+  images = [...images, { id: crypto.randomUUID(), data_url: svg, width: 160, height: 100 }];
+  emit({ kind: 'Images', data: images });
 }
 
 function addHistory(e: Parameters<typeof pushHistory>[0]) {

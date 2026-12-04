@@ -1,6 +1,6 @@
 import type { HistoryEntry } from '../bindings/HistoryEntry';
 
-export type DayGroup = { key: string; label: string; entries: HistoryEntry[] };
+type DayGroup = { key: string; label: string; entries: HistoryEntry[] };
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const dayKey = (ms: number): string => {

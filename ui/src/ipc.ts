@@ -23,7 +23,7 @@ import { validateLink } from './markdown/links';
 
 export type { AppPreferences, AudioDevice, ContextDocument, EngineEvent, HistoryEntry, Levels, Permission, PermissionStatus, SessionPhase, Speaker, UserAction };
 
-export const COMMANDS = {
+const COMMANDS = {
   perform: 'perform', // { action: UserAction }
   subscribeEvents: 'subscribe_events', // { onEvent: Channel<EngineEvent> }
   subscribePhase: 'subscribe_phase', // { onEvent: Channel<SessionPhase> }
@@ -35,10 +35,10 @@ export const COMMANDS = {
   secretHas: 'secret_has', // { account: string } -> boolean
   testConnection: 'test_connection', // { prefs, target } -> ms (unsaved settings, saved key)
   captureScreen: 'capture_screen', // () ; result arrives as EngineEvent::Images
+  addImage: 'add_image', // RAW BODY: the image bytes (PNG, JPEG or WebP, <= 25 MB) from a paste or drop; the thumbnail arrives as EngineEvent::Images
   setEditorFocus: 'set_editor_focus', // { focused: boolean } toggles overlay key-ability
   hideOverlay: 'hide_overlay',
   showMainWindow: 'show_main_window',
-  // ---- Added by A4 (M2: Rust implements these) ----
   listDevices: 'list_devices', // { speaker: Speaker } -> AudioDevice[]. Interviewer = system-audio (output/loopback) devices -> prefs.output_device; Candidate = microphones -> prefs.input_device. Default device first or flagged is_default.
   listDocuments: 'list_documents', // () -> ContextDocument[] (oldest first)
   importDocument: 'import_document', // RAW BODY: invoke(cmd, Uint8Array, { headers: { 'x-doc-name': encodeURIComponent(fileName) } }). Rust parses (pdf/docx/txt/md; <= 10 MB), guesses `kind` from the name (resume/cv -> Resume, jd/job -> JobDescription, else Notes), stores it, returns ContextDocument. Read with tauri::ipc::Request: body is InvokeBody::Raw.
@@ -53,14 +53,15 @@ export const COMMANDS = {
 
 export type Unsubscribe = () => void;
 
-export function inTauri(): boolean {
+function inTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-/** The mock backend is a separate chunk; it is never loaded inside Tauri. */
+/** The mock backend is a separate chunk for dev and tests only: the production build drops it. */
 type Mocks = typeof import('./mocks');
 let mocks: Promise<Mocks> | null = null;
-const mock = () => (mocks ??= import('./mocks'));
+const mock = (): Promise<Mocks> =>
+  import.meta.env.DEV ? (mocks ??= import('./mocks')) : Promise.reject(new Error('The Proctal backend is not available.'));
 
 function channelFor<T>(command: string, onEvent: (e: T) => void): Unsubscribe {
   const channel = new Channel<T>();
@@ -131,7 +132,7 @@ export async function secretHas(account: string): Promise<boolean> {
   return invoke<boolean>(COMMANDS.secretHas, { account });
 }
 
-export type TestTarget = 'answer' | 'transcription';
+type TestTarget = 'answer' | 'transcription';
 
 /** Tests unsaved connection settings against the saved key. Resolves to ms (first token / first session event). */
 export async function testConnection(prefs: AppPreferences, target: TestTarget): Promise<number> {
@@ -142,6 +143,17 @@ export async function testConnection(prefs: AppPreferences, target: TestTarget):
 export async function captureScreen(): Promise<void> {
   if (!inTauri()) return (await mock()).captureScreen();
   await invoke(COMMANDS.captureScreen);
+}
+
+export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+/** Sends a pasted or dropped image's raw bytes to Rust, which decodes it and answers with `EngineEvent::Images`. */
+export async function addImage(bytes: Uint8Array): Promise<void> {
+  if (bytes.byteLength === 0) throw new Error('That image is empty.');
+  if (bytes.byteLength > MAX_IMAGE_BYTES) throw new Error('That image is larger than 25 MB. Use a smaller one.');
+  if (!inTauri()) return (await mock()).addImage(bytes);
+  await invoke(COMMANDS.addImage, bytes);
 }
 
 export async function setEditorFocus(focused: boolean): Promise<void> {
@@ -168,7 +180,7 @@ export async function listDevices(speaker: Speaker): Promise<AudioDevice[]> {
 
 // ---- Context documents ----
 
-export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 export async function listDocuments(): Promise<ContextDocument[]> {
   if (!inTauri()) return (await mock()).listDocuments();

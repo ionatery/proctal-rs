@@ -1,5 +1,5 @@
 /** Grammar names and aliases we ship (PLAN section 2). Tiny on purpose: no shiki import. */
-export const GRAMMARS = ['python', 'javascript', 'typescript', 'java', 'cpp', 'c', 'go', 'sql', 'bash', 'json'] as const;
+const GRAMMARS = ['python', 'javascript', 'typescript', 'java', 'cpp', 'c', 'go', 'sql', 'bash', 'json'] as const;
 
 const ALIASES: Record<string, string> = {
   py: 'python', python3: 'python',

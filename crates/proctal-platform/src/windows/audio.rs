@@ -2,26 +2,18 @@
 //! Both go through the same shared-mode event-driven loop on a dedicated thread.
 
 use std::collections::VecDeque;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::stream::BoxStream;
-use futures::task::AtomicWaker;
-use futures::Stream;
 use proctal_core::contracts::*;
 use wasapi::{DeviceEnumerator, Direction, SampleType, StreamMode, WasapiError, WaveFormat};
 
-use super::resample::{zero_frame, Framer};
+use crate::common::queue::{open_stream, Ready, Shared, FRAME_DUR};
+use crate::common::resample::{zero_frame, Framer};
 
 pub struct WinAudio;
 
-/// Frames buffered between the capture thread and the consumer (5 s).
-const QUEUE_CAP: usize = 50;
-const FRAME_DUR: Duration = Duration::from_millis(FRAME_MS as u64);
 /// Silence longer than this on loopback is filled with zero frames.
 const GAP_AFTER: Duration = Duration::from_millis(200);
 const WAIT_MS: u32 = 50;
@@ -35,64 +27,6 @@ fn direction(speaker: Speaker) -> Direction {
 
 fn dev_err(e: impl std::fmt::Display) -> ProctalError {
     ProctalError::Device(e.to_string())
-}
-
-// ---------------------------------------------------------------------------
-// Bounded drop-oldest queue exposed as a Stream
-// ---------------------------------------------------------------------------
-
-struct Shared {
-    queue: Mutex<VecDeque<AudioFrame>>,
-    waker: AtomicWaker,
-    /// Producer finished (device lost or stopped).
-    done: AtomicBool,
-    /// Consumer dropped; producer must exit.
-    stop: AtomicBool,
-    warned: AtomicBool,
-}
-
-impl Shared {
-    fn push(&self, f: AudioFrame) {
-        if let Ok(mut q) = self.queue.lock() {
-            if q.len() >= QUEUE_CAP {
-                q.pop_front();
-                if !self.warned.swap(true, Ordering::Relaxed) {
-                    tracing::warn!("audio consumer is too slow; dropping oldest frames");
-                }
-            }
-            q.push_back(f);
-        }
-        self.waker.wake();
-    }
-}
-
-struct FrameStream(Arc<Shared>);
-
-impl Stream for FrameStream {
-    type Item = AudioFrame;
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<AudioFrame>> {
-        let s = &self.0;
-        s.waker.register(cx.waker());
-        if let Ok(mut q) = s.queue.lock() {
-            if let Some(f) = q.pop_front() {
-                return Poll::Ready(Some(f));
-            }
-        }
-        if s.done.load(Ordering::Acquire) {
-            // Drain anything pushed between the pop and the flag read.
-            if let Ok(mut q) = s.queue.lock() {
-                return Poll::Ready(q.pop_front());
-            }
-            return Poll::Ready(None);
-        }
-        Poll::Pending
-    }
-}
-
-impl Drop for FrameStream {
-    fn drop(&mut self) {
-        self.0.stop.store(true, Ordering::Release);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,32 +63,11 @@ impl AudioSourceFactory for WinAudio {
     }
 
     async fn open(&self, speaker: Speaker, device: Option<String>) -> Result<BoxStream<'static, AudioFrame>> {
-        let shared = Arc::new(Shared {
-            queue: Mutex::new(VecDeque::with_capacity(QUEUE_CAP)),
-            waker: AtomicWaker::new(),
-            done: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
-            warned: AtomicBool::new(false),
-        });
-        let (ready_tx, ready_rx) = futures::channel::oneshot::channel::<Result<()>>();
-        let th_shared = shared.clone();
-        std::thread::Builder::new()
-            .name(format!("proctal-capture-{speaker:?}"))
-            .spawn(move || {
-                let _ = wasapi::initialize_mta();
-                let result = capture_thread(speaker, device, &th_shared, ready_tx);
-                if let Err(e) = result {
-                    tracing::error!("audio capture ({speaker:?}) ended: {e}");
-                }
-                th_shared.done.store(true, Ordering::Release);
-                th_shared.waker.wake();
-            })
-            .map_err(dev_err)?;
-        match ready_rx.await {
-            Ok(Ok(())) => Ok(Box::pin(FrameStream(shared))),
-            Ok(Err(e)) => Err(e),
-            Err(_) => Err(ProctalError::Device("capture thread exited during start".into())),
-        }
+        open_stream(format!("proctal-capture-{speaker:?}"), move |shared, ready| {
+            let _ = wasapi::initialize_mta();
+            capture_thread(speaker, device, shared, ready)
+        })
+        .await
     }
 }
 
@@ -205,7 +118,7 @@ fn capture_thread(
     speaker: Speaker,
     device: Option<String>,
     shared: &Shared,
-    ready: futures::channel::oneshot::Sender<Result<()>>,
+    ready: Ready,
 ) -> std::result::Result<(), String> {
     // Setup; any failure is reported to `open` as ProctalError::Device.
     let setup = (|| -> Result<_> {
@@ -255,7 +168,7 @@ fn capture_thread(
     let mut last_emit = Instant::now();
     let mut outcome = Ok(());
 
-    while !shared.stop.load(Ordering::Acquire) {
+    while !shared.should_stop() {
         match event.wait_for_event(WAIT_MS) {
             Ok(()) | Err(WasapiError::EventTimeout) => {}
             Err(e) => {

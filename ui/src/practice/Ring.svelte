@@ -7,7 +7,7 @@
   const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 </script>
 
-<div class="ring" style:--p={p} role="timer" aria-label="Time left in your turn">
+<div class="ring" style:--p={p} data-low={remaining <= 10 && total > 10 ? "" : undefined} role="timer" aria-label="Time left in your turn">
   <span class="ring-t">{mmss(remaining)}</span>
   <span class="ring-l">your turn</span>
 </div>

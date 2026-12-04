@@ -54,8 +54,8 @@ jobs:
         run: npm run check
         working-directory: ui
 
-  macos:
-    name: Build (macOS)
+  mac-app:
+    name: Build macOS app (arm64, ad-hoc signed test build)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -79,45 +79,36 @@ jobs:
       - name: Workspace check
         run: cargo check --workspace
 
-      # Signing is enabled only when the Apple secrets exist. Empty APPLE_* variables
-      # would be treated as set by tauri-cli, so they are exported only in this branch.
-      - name: Detect Apple signing secrets
-        id: apple
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      - name: Core tests
+        run: cargo test -p proctal-core
+
+      # Test build for people without Rust/Node: arm64 .app only (macos-latest is Apple silicon;
+      # universal would double the build and pull in x86_64 cidre/cpal for no test benefit).
+      # createUpdaterArtifacts is switched off because no updater signing key exists here.
+      - name: Tauri build (.app only)
+        run: >
+          npx --yes @tauri-apps/cli@2 build --bundles app
+          --config '{"bundle":{"createUpdaterArtifacts":false}}'
+
+      # Ad-hoc signature with the entitlements (mic input). `--options runtime` (hardened
+      # runtime) is deliberately omitted: it only matters for notarization, and with an ad-hoc
+      # identity (no Team ID) it turns on library validation and can make dyld reject
+      # otherwise-fine code, while adding nothing for a locally trusted test build.
+      # The mic still prompts via TCC because NSMicrophoneUsageDescription is in Info.plist.
+      - name: Ad-hoc sign
         run: |
-          if [ -n "$APPLE_SIGNING_IDENTITY" ]; then
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          fi
+          codesign --force --deep -s - --entitlements src-tauri/Entitlements.plist target/release/bundle/macos/Proctal.app
+          codesign --verify --deep --strict -vv target/release/bundle/macos/Proctal.app
+          codesign -d --entitlements - target/release/bundle/macos/Proctal.app
 
-      - name: Tauri build (unsigned)
-        if: steps.apple.outputs.signed != 'true'
-        run: npx --yes @tauri-apps/cli@2 build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-
-      - name: Tauri build (signed and notarized)
-        if: steps.apple.outputs.signed == 'true'
-        run: npx --yes @tauri-apps/cli@2 build
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Zip app
+        run: ditto -c -k --sequesterRsrc --keepParent target/release/bundle/macos/Proctal.app Proctal-macos.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: proctal-macos
-          path: |
-            target/release/bundle/dmg/*.dmg
-            target/release/bundle/macos/*.app
+          # GitHub wraps this in one more zip when downloaded; see scripts/mac-try.md.
+          name: Proctal-macos.zip
+          path: Proctal-macos.zip
           if-no-files-found: error
 
   windows:

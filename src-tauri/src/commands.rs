@@ -14,12 +14,14 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::state::{sanitize_prefs, AppState};
-use crate::{hotkeys, security, windows};
+use crate::{hotkeys, security, shell};
 
 type S<'a> = State<'a, Arc<AppState>>;
 type Res<T> = Result<T, String>;
 
 const MAX_DOC_BYTES: usize = 10 * 1024 * 1024;
+/// Pasted or dropped images: same cap as the engine's own input limit.
+const MAX_IMAGE_BYTES: usize = 25 * 1024 * 1024;
 
 fn msg(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -51,8 +53,10 @@ pub fn get_prefs(state: S<'_>) -> AppPreferences {
 }
 
 /// Re-registers hotkeys first: a conflicting shortcut rejects the save and keeps the old ones.
-#[tauri::command]
+/// Runs off the main thread (hotkey registration plus an fsync) and one save at a time.
+#[tauri::command(async)]
 pub fn set_prefs(app: AppHandle, state: S<'_>, prefs: AppPreferences) -> Res<()> {
+    let _gate = state.prefs_gate.lock().unwrap_or_else(|p| p.into_inner());
     let prefs = sanitize_prefs(prefs).map_err(msg)?;
     let old = state.prefs_snapshot().hotkeys;
     if prefs.hotkeys != old {
@@ -89,7 +93,7 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
                 &prefs,
             )
             .map_err(msg)?;
-            proctal_core::providers::realtime_check::check_realtime(&conn).await.map_err(msg)
+            proctal_core::providers::ws::check_realtime(&conn).await.map_err(msg)
         }
     }
 }
@@ -124,15 +128,15 @@ fn check_account(account: &str) -> Res<()> {
 }
 
 /// `value: None` (or blank) deletes. Keys are write-only from the UI's point of view.
-#[tauri::command]
-pub async fn secret_set(state: S<'_>, account: String, value: Option<String>) -> Res<()> {
+#[tauri::command(async)]
+pub fn secret_set(state: S<'_>, account: String, value: Option<String>) -> Res<()> {
     check_account(&account)?;
     let value = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
     state.platform.secrets.set(&account, value.as_deref()).map_err(msg)
 }
 
-#[tauri::command]
-pub async fn secret_has(state: S<'_>, account: String) -> Res<bool> {
+#[tauri::command(async)]
+pub fn secret_has(state: S<'_>, account: String) -> Res<bool> {
     check_account(&account)?;
     Ok(state.platform.secrets.get(&account).map_err(msg)?.is_some_and(|v| !v.is_empty()))
 }
@@ -150,24 +154,48 @@ pub async fn capture_screen(state: S<'_>) -> Res<()> {
     capture_into_engine(&state).await.map_err(msg)
 }
 
+/// Raw request body = image bytes (PNG, JPEG or WebP), from a paste or a drop. The engine
+/// decodes, downsizes and answers with `EngineEvent::Images`.
+#[tauri::command]
+pub fn add_image(state: S<'_>, request: Request<'_>) -> Res<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Couldn't add the image: no image data was sent.".into());
+    };
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("That image is larger than 25 MB. Use a smaller one.".into());
+    }
+    if !is_supported_image(bytes) {
+        return Err("Use a PNG, JPEG or WebP image.".into());
+    }
+    state.perform(UserAction::AddImage(bytes.clone().into()));
+    Ok(())
+}
+
+/// Magic-number check: PNG, JPEG, or WebP (`RIFF....WEBP`).
+fn is_supported_image(b: &[u8]) -> bool {
+    b.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        || b.starts_with(&[0xFF, 0xD8, 0xFF])
+        || (b.len() >= 12 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP")
+}
+
 #[tauri::command]
 pub fn set_editor_focus(app: AppHandle, focused: bool) {
-    windows::set_editor_focus(&app, focused);
+    shell::set_editor_focus(&app, focused);
 }
 
 #[tauri::command]
 pub fn hide_overlay(app: AppHandle) {
-    windows::hide_overlay(&app);
+    shell::hide_overlay(&app);
 }
 
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) {
-    windows::show_main(&app);
+    shell::show_main(&app);
 }
 
 // ---- Audio ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_devices(state: S<'_>, speaker: Speaker) -> Res<Vec<AudioDevice>> {
     state.platform.audio.list_devices(speaker).map_err(msg)
 }
@@ -224,7 +252,7 @@ pub struct DocInput {
     imported_at: i64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
     let (id, imported_at) = if doc.id.trim().is_empty() {
         let now = std::time::SystemTime::now()
@@ -240,7 +268,7 @@ pub fn save_document(state: S<'_>, doc: DocInput) -> Res<ContextDocument> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_document(state: S<'_>, id: String) -> Res<()> {
     let id = Uuid::parse_str(&id).map_err(msg)?;
     state.with_documents(|store| Ok((store.remove(id)?, ()))).map_err(msg)
@@ -259,8 +287,8 @@ fn matches(e: &HistoryEntry, q: &str) -> bool {
         })
 }
 
-#[tauri::command]
-pub async fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<HistoryEntry>> {
+#[tauri::command(async)]
+pub fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<HistoryEntry>> {
     let all = state.history.list(0, usize::MAX).map_err(msg)?;
     match query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()) {
         Some(q) => Ok(all.into_iter().filter(|e| matches(e, &q)).collect()),
@@ -268,24 +296,24 @@ pub async fn list_history(state: S<'_>, query: Option<String>) -> Res<Vec<Histor
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_history(state: S<'_>, id: String) -> Res<()> {
     state.history.delete(Uuid::parse_str(&id).map_err(msg)?).map_err(msg)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn clear_history(state: S<'_>) -> Res<()> {
     state.history.clear().map_err(msg)
 }
 
 // ---- Permissions ----
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn permission_status(state: S<'_>, permission: Permission) -> PermissionStatus {
     state.platform.permissions.status(permission)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn request_permission(state: S<'_>, permission: Permission) -> PermissionStatus {
     state.platform.permissions.request(permission);
     state.platform.permissions.status(permission)

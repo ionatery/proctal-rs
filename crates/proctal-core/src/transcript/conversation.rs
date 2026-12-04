@@ -57,18 +57,22 @@ impl Conversation {
         }
     }
 
+    #[cfg(test)]
     pub fn clear(&mut self) {
         self.exchanges.clear();
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.exchanges.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.exchanges.is_empty()
     }
 
+    #[cfg(test)]
     pub fn last(&self) -> Option<&Exchange> {
         self.exchanges.last()
     }

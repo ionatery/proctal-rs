@@ -77,9 +77,25 @@ async fn silent_system_audio_is_surfaced() {
     p.mic_enabled = false;
     let mut h = H::with(AudioCfg { frames: 80, gap_ms: 100, rms: 0.0, ..Default::default() }, p);
     h.start_listening().await;
+    // Idle loopback is silent on Windows, so nothing is said until the user asks for an answer.
+    h.settle(8_000).await;
+    assert!(!h.drain().iter().any(|e| matches!(e, EngineEvent::Error(_))));
+    h.act(UserAction::Answer { typed: None });
     let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
     assert_eq!(ev.last(), Some(&EngineEvent::Error(ProctalError::SilentSystemAudio)));
     assert_eq!(h.phase(), SessionPhase::Listening, "the warning doesn't end the session");
+}
+
+#[tokio::test(start_paused = true)]
+async fn audible_system_audio_never_triggers_the_silence_warning() {
+    let mut p = base_prefs();
+    p.mic_enabled = false;
+    let mut h = H::with(AudioCfg { frames: 80, gap_ms: 100, rms: 0.3, ..Default::default() }, p);
+    h.start_listening().await;
+    h.settle(8_000).await;
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(|e| matches!(e, EngineEvent::Error(_))).await;
+    assert_eq!(ev.last(), Some(&EngineEvent::Error(ProctalError::NothingToAnswer)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -91,6 +107,10 @@ async fn midsession_reconnecting_keeps_listening_and_captions_continue() {
     h.trans.send(I, TranscriptionEvent::Reconnecting { attempt: 2 });
     h.settle(100).await;
     assert_eq!(h.phase(), SessionPhase::Listening);
+    let seen = h.drain();
+    let attempts: Vec<u32> =
+        seen.iter().filter_map(|e| if let EngineEvent::Reconnecting { speaker: I, attempt } = e { Some(*attempt) } else { None }).collect();
+    assert_eq!(attempts, [1, 2], "reconnect notices reach the UI");
     h.trans.final_(I, "a", "Hello there.");
     let ev = h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
     assert!(!ev.iter().any(|e| matches!(e, EngineEvent::Error(_))));
@@ -248,9 +268,9 @@ async fn cancel_mid_answer_stops_the_stream_and_keeps_listening() {
     h.settle(100).await;
     h.act(UserAction::Cancel);
     h.wait_phase(SessionPhase::Listening).await;
-    let ev = h.until(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Failed { .. }))).await;
-    assert!(matches!(ev.last(), Some(EngineEvent::Answer(AnswerChunk::Failed { message, .. })) if message == "Cancelled."));
-    assert!(!ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Done { .. }))));
+    // Stop closes the answer without a failure banner.
+    let ev = h.until(is_done).await;
+    assert!(!ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Failed { .. }) | EngineEvent::Error(_))));
     // The next answer does not see the cancelled exchange.
     h.act(answer("Next"));
     h.until(is_done).await;
@@ -591,4 +611,80 @@ async fn starting_practice_stops_live_listening() {
     h.act(UserAction::ToggleListening); // ignored during practice
     h.settle(50).await;
     assert_eq!(h.phase(), SessionPhase::Practice(PracticeStep::Answering));
+}
+
+// ------------------------------------------------------------------ stale-message races
+
+/// F4: the cancelled first generation's `QuestionsReady(Cancelled)` must not end the new practice.
+#[tokio::test(start_paused = true)]
+async fn cancel_then_restart_practice_ignores_the_stale_questions_message() {
+    let mut h = H::with(AudioCfg::default(), practice_prefs(false));
+    h.answers.push(vec![Step::Hang]);
+    h.answers.push(text(&questions_json(1)));
+    h.act(UserAction::StartPractice { count: Some(1), mix: None });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Asking)).await;
+    h.act(UserAction::Cancel);
+    h.act(UserAction::StartPractice { count: Some(1), mix: None });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    h.settle(500).await;
+    assert_eq!(h.phase(), SessionPhase::Practice(PracticeStep::Answering));
+}
+
+/// F5: transcript events flushed by a cancelled session must not reach the session that replaced it.
+#[tokio::test(start_paused = true)]
+async fn late_transcript_from_a_replaced_session_is_ignored() {
+    let mut h = H::new();
+    h.start_listening().await;
+    h.drain();
+    h.trans.final_(I, "old", "Stale words from the old session.");
+    h.act(UserAction::ToggleListening); // stop; the old stream still flushes what it had queued
+    h.act(UserAction::ToggleListening); // start again
+    h.wait_phase(SessionPhase::Listening).await;
+    h.settle(500).await;
+    let seen = h.drain();
+    assert!(!seen.iter().any(|e| matches!(e, EngineEvent::Caption(_))), "{seen:?}");
+    // The new session works normally.
+    h.trans.final_(I, "new", "Fresh words.");
+    let ev = h.until(|e| matches!(e, EngineEvent::Caption(t) if t.is_final)).await;
+    assert!(matches!(ev.last(), Some(EngineEvent::Caption(t)) if t.text == "Fresh words."));
+}
+
+/// A late error from the cancelled session must not stop the new one.
+#[tokio::test(start_paused = true)]
+async fn late_transcription_error_does_not_stop_the_new_session() {
+    let mut h = H::new();
+    h.start_listening().await;
+    h.trans.send(I, TranscriptionEvent::Error(ProctalError::Network("old connection died".into())));
+    h.act(UserAction::ToggleListening);
+    h.act(UserAction::ToggleListening);
+    h.wait_phase(SessionPhase::Listening).await;
+    h.settle(500).await;
+    assert_eq!(h.phase(), SessionPhase::Listening);
+    assert!(!h.drain().iter().any(|e| matches!(e, EngineEvent::Error(_))));
+}
+
+/// An image still being decoded when the user clears the tray must not reappear afterwards.
+#[tokio::test]
+async fn image_decoded_after_clear_is_dropped() {
+    let mut h = H::new();
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([x as u8, y as u8, 1])));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    h.act(UserAction::AddImage(bytes::Bytes::from(png)));
+    h.act(UserAction::ClearImages);
+    assert_eq!(h.next_event().await, EngineEvent::Images(vec![]));
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(h.drain().is_empty());
+}
+
+/// F7: the practice mix reaches the question-generation prompt.
+#[tokio::test(start_paused = true)]
+async fn practice_mix_is_honoured_in_the_question_prompt() {
+    let mut h = H::with(AudioCfg::default(), practice_prefs(false));
+    h.answers.push(text(&questions_json(4)));
+    let mix = [("Behavioural".to_string(), 0u8), ("System design".to_string(), 5), ("Coding".to_string(), 5)].into_iter().collect();
+    h.act(UserAction::StartPractice { count: Some(4), mix: Some(mix) });
+    h.wait_phase(SessionPhase::Practice(PracticeStep::Answering)).await;
+    let prompt = h.answers.request(0).messages[0].text.clone();
+    assert!(prompt.contains("2 System design, 2 Coding"), "{prompt}");
 }

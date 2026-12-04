@@ -2,25 +2,28 @@
 //! No business logic lives here (PLAN section 3).
 
 mod commands;
+mod glass;
 mod hotkeys;
 mod hub;
 mod logging;
 mod security;
 mod state;
 mod tray;
-mod windows;
+mod shell;
 
 use std::sync::Arc;
 
 use tauri::Manager;
 
 pub fn run() {
-    proctal_core::providers::realtime_check::install_crypto_provider();
-    let builder = tauri::Builder::default()
-        // Must be the first plugin: a second launch shows the first instance's main window.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            windows::show_main(app);
-        }))
+    proctal_core::providers::ws::install_crypto_provider();
+    // Must be the first plugin: a second launch shows the first instance's main window.
+    let builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        shell::show_main(app);
+    }));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -37,6 +40,7 @@ pub fn run() {
             commands::secret_has,
             commands::test_connection,
             commands::capture_screen,
+            commands::add_image,
             commands::set_editor_focus,
             commands::hide_overlay,
             commands::show_main_window,
@@ -60,20 +64,18 @@ pub fn run() {
             let state = Arc::new(state);
             app.manage(state.clone());
 
-            windows::create_all(app.handle(), state.reduce_transparency())?;
+            // Menu-bar app by default (also LSUIElement); show_main switches to Regular.
+            #[cfg(target_os = "macos")]
+            shell::mac_init_policy(app.handle());
+
+            shell::create_all(app.handle(), state.reduce_transparency())?;
             if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
                 tracing::warn!(error = %e, "hotkeys not fully registered");
             }
             tray::create(app.handle())?;
 
-            // macOS-only work is deferred (NSPanel overlay, activation policy, vibrancy).
-            #[cfg(target_os = "macos")]
-            {
-                // TODO(M0.5-mac): tauri-nspanel conversion, Accessory policy, vibrancy.
-            }
-
-            windows::show_main(app.handle());
-            windows::show_overlay(app.handle());
+            shell::show_main(app.handle());
+            shell::show_overlay(app.handle());
             Ok(())
         });
 

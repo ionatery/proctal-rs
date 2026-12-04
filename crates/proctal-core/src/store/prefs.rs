@@ -3,7 +3,30 @@
 use std::path::{Path, PathBuf};
 
 use super::{quarantine, storage_err, write_atomic};
-use crate::{AppPreferences, Result, PREFS_SCHEMA_VERSION};
+use crate::{AppPreferences, ProctalError, Result, PREFS_SCHEMA_VERSION};
+
+pub const FONT_PX_MIN: u8 = 13;
+pub const FONT_PX_MAX: u8 = 24;
+
+/// Clamps values to their supported range and stamps the current schema version.
+pub fn normalise_prefs(mut p: AppPreferences) -> AppPreferences {
+    p.answer_font_px = p.answer_font_px.clamp(FONT_PX_MIN, FONT_PX_MAX);
+    p.schema_version = PREFS_SCHEMA_VERSION;
+    p
+}
+
+/// Validates and normalises preferences coming from the UI: trims and checks both endpoints
+/// against the allow-list, then [`normalise_prefs`].
+pub fn sanitize_prefs(mut p: AppPreferences) -> Result<AppPreferences> {
+    for field in [&mut p.endpoint, &mut p.transcribe_endpoint] {
+        let trimmed = field.trim().to_owned();
+        if !trimmed.is_empty() {
+            crate::endpoint::validate_endpoint(&trimmed).map_err(|e| ProctalError::InvalidEndpoint(e.to_string()))?;
+        }
+        *field = trimmed;
+    }
+    Ok(normalise_prefs(p))
+}
 
 pub struct PrefsStore {
     path: PathBuf,
@@ -14,7 +37,8 @@ impl PrefsStore {
         Self { path: dir.as_ref().join("prefs.json") }
     }
 
-    pub fn path(&self) -> &Path {
+    #[cfg(test)]
+    fn path(&self) -> &Path {
         &self.path
     }
 
@@ -28,7 +52,7 @@ impl PrefsStore {
             Err(e) => return Err(storage_err("read preferences", e)),
         };
         match serde_json::from_str::<AppPreferences>(&text) {
-            Ok(p) => Ok(Self::normalise(p)),
+            Ok(p) => Ok(normalise_prefs(p)),
             Err(_) => {
                 quarantine(&self.path);
                 Ok(AppPreferences::default())
@@ -37,15 +61,9 @@ impl PrefsStore {
     }
 
     pub fn save(&self, prefs: &AppPreferences) -> Result<()> {
-        let json = serde_json::to_vec_pretty(&Self::normalise(prefs.clone()))
+        let json = serde_json::to_vec_pretty(&normalise_prefs(prefs.clone()))
             .map_err(|e| storage_err("encode preferences", e))?;
         write_atomic(&self.path, &json)
-    }
-
-    fn normalise(mut p: AppPreferences) -> AppPreferences {
-        p.answer_font_px = p.answer_font_px.clamp(13, 24);
-        p.schema_version = PREFS_SCHEMA_VERSION;
-        p
     }
 }
 
@@ -89,6 +107,20 @@ mod tests {
         assert_eq!(p.schema_version, PREFS_SCHEMA_VERSION);
         assert_eq!(p.response_structure, ResponseStructure::Structured);
         assert!(p.mic_enabled && !p.save_history);
+    }
+
+    #[test]
+    fn sanitize_trims_validates_and_clamps() {
+        let p = AppPreferences {
+            endpoint: "  https://a.openai.azure.com  ".into(),
+            answer_font_px: 3,
+            ..AppPreferences::default()
+        };
+        let out = sanitize_prefs(p).unwrap();
+        assert_eq!((out.endpoint.as_str(), out.answer_font_px), ("https://a.openai.azure.com", FONT_PX_MIN));
+        let bad = AppPreferences { transcribe_endpoint: "https://evil.com".into(), ..AppPreferences::default() };
+        assert!(matches!(sanitize_prefs(bad), Err(ProctalError::InvalidEndpoint(_))));
+        assert!(sanitize_prefs(AppPreferences::default()).is_ok(), "blank endpoints are allowed");
     }
 
     #[test]

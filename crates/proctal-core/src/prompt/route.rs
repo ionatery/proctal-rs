@@ -21,10 +21,19 @@ pub struct Route {
     pub reasoning: Reasoning,
 }
 
-const DEEP_WORDS: [&str; 22] = [
-    "design", "architect", "implement", "algorithm", "complexity", "optimi", "debug", "refactor",
-    "write a", "write the", "code", "function", "sql", "query", "leetcode", "scalab", "trade-off",
-    "tradeoff", "distributed", "concurren", "data structure", "system",
+/// Word stems (a token that starts with one) that mark a technical question.
+const DEEP_STEMS: [&str; 10] = [
+    "algorithm", "architect", "debug", "refactor", "leetcode", "scalab", "concurren", "tradeoff", "sql", "optimiz",
+];
+
+/// Whole-word phrases that mark a technical question. Bare "code", "system", "function",
+/// "query", "design" and "implement" are deliberately absent: behavioural questions use them
+/// ("your operating-system experience", "a time you designed...").
+const DEEP_PHRASES: [&str; 21] = [
+    "system design", "design a", "design an", "design the", "implement a", "implement an", "implement the",
+    "write a function", "write a program", "write a query", "write a script", "write the code", "write code",
+    "time complexity", "space complexity", "big o", "data structure", "distributed system",
+    "trade off", "sql query", "database schema",
 ];
 
 const LONG_QUESTION_WORDS: usize = 60;
@@ -38,7 +47,12 @@ pub fn warrants_deep(question: &str, has_images: bool) -> bool {
         return true;
     }
     let lower = question.to_lowercase();
-    DEEP_WORDS.iter().any(|w| lower.contains(w))
+    let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|t| !t.is_empty()).collect();
+    if tokens.iter().any(|t| DEEP_STEMS.iter().any(|s| t.starts_with(s))) {
+        return true;
+    }
+    let padded = format!(" {} ", tokens.join(" "));
+    DEEP_PHRASES.iter().any(|p| padded.contains(&format!(" {p} ")))
 }
 
 /// Picks the model and reasoning effort for a live answer.
@@ -117,6 +131,25 @@ mod tests {
             assert_eq!((r.kind, r.model.as_str(), r.reasoning), (RouteKind::Deep, "deep", Reasoning::High), "{q}");
         }
         assert_eq!(p.reasoning, Reasoning::None, "routing never mutates preferences");
+    }
+
+    // R10: ordinary words that also occur in technical questions must not trigger the deep model.
+    #[test]
+    fn behavioural_phrasing_with_technical_words_stays_fast() {
+        let p = prefs("fast", "deep");
+        for q in [
+            "Tell me about your operating-system experience.",
+            "Tell me about a time you encoded a hard decision for your team.",
+            "Describe the code review culture at your last job.",
+            "What was the hardest query you handled from a customer?",
+            "How do you implement change on a team that resists it?",
+            "Tell me about the system you were proudest of.",
+        ] {
+            assert_eq!(route(&p, q, false).unwrap().kind, RouteKind::Fast, "{q}");
+        }
+        for q in ["Walk me through a system design for a URL shortener", "Tell me the time complexity of binary search", "Optimize this SQL query"] {
+            assert_eq!(route(&p, q, false).unwrap().kind, RouteKind::Deep, "{q}");
+        }
     }
 
     #[test]

@@ -31,7 +31,7 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
-use super::realtime_check::{auth_request, map_ws_err, open_socket, realtime_url, WsStream};
+use super::ws::{auth_request, map_ws_err, open_socket, realtime_url, WsStream};
 use super::vad::{GateOut, SpeechGate};
 use super::TranscriptionConnection;
 use crate::{

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { toast } from '../toast.svelte';
   import type { HotkeyMap } from '../../bindings/HotkeyMap';
   import { setPrefs, type AppPreferences } from '../../ipc';
   import { captureAccelerator, findConflicts, formatAccelerator, type HotkeyId } from '../shortcuts';
@@ -22,7 +23,6 @@
 
   let recording = $state<HotkeyId | null>(null);
   let message = $state<{ id: HotkeyId; text: string } | null>(null);
-  let saveMsg = $state<{ ok: boolean; text: string } | null>(null);
   let saving = $state(false);
 
   function startRecording(id: HotkeyId) {
@@ -47,22 +47,19 @@
     else if (r.ok === true) {
       draft[id] = r.accelerator;
       recording = null;
-      saveMsg = null;
     } else message = { id, text: r.reason };
   }
   function clear(id: HotkeyId) {
     draft[id] = null;
-    saveMsg = null;
   }
 
   async function save() {
     saving = true;
-    saveMsg = null;
     const next: AppPreferences = { ...($state.snapshot(prefs) as AppPreferences), hotkeys: $state.snapshot(draft) as HotkeyMap };
     try {
       await setPrefs(next);
       onsaved(next);
-      saveMsg = { ok: true, text: 'Saved.' };
+      toast('Shortcuts saved');
     } catch (e) {
       const text = e instanceof Error ? e.message : String(e);
       // Rust names the rejected accelerator in its message: show it on that row and revert the field.
@@ -72,7 +69,7 @@
         for (const r of bad) draft[r.id] = prefs.hotkeys[r.id];
         message = { id: first.id, text };
       } else {
-        saveMsg = { ok: false, text };
+        toast(text, 'err');
       }
     } finally {
       saving = false;
@@ -110,7 +107,6 @@
 
 <div class="actions">
   <button class="btn" type="button" disabled={!dirty || blocked || saving} onclick={save}>{saving ? 'Saving…' : 'Save shortcuts'}</button>
-  {#if saveMsg}<span class="status" role="status" data-ok={saveMsg.ok ? '' : undefined} data-err={saveMsg.ok ? undefined : ''}>{saveMsg.text}</span>{/if}
   {#if blocked}<span class="status" data-err>Fix the conflicts to save.</span>{/if}
 </div>
 <p class="hint">Shortcuts need Command or Control. Option or Alt alone isn’t allowed because it types characters.</p>

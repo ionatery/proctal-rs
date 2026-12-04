@@ -10,7 +10,7 @@
     "beforeBuildCommand": "npm --prefix ../ui run build"
   },
   "app": {
-    "macOSPrivateApi": false,
+    "macOSPrivateApi": true,
     "withGlobalTauri": false,
     "windows": [
       {
@@ -22,7 +22,8 @@
         "height": 700,
         "minWidth": 760,
         "minHeight": 520,
-        "visible": false
+        "visible": false,
+        "dragDropEnabled": false
       },
       {
         "label": "overlay",
@@ -38,16 +39,17 @@
         "resizable": true,
         "visible": false,
         "focus": false,
-        "shadow": false
+        "shadow": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
       "freezePrototype": true,
       "headers": {
         "Cross-Origin-Opener-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff",
-        "Permissions-Policy": "camera=(), geolocation=()"
+        "Permissions-Policy": "microphone=(), display-capture=(), camera=(), geolocation=()"
       },
       "pattern": {
         "use": "isolation",
@@ -64,7 +66,7 @@
       "app",
       "nsis"
     ],
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -73,7 +75,7 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "minimumSystemVersion": "14.0",
+      "minimumSystemVersion": "14.2",
       "entitlements": "Entitlements.plist",
       "infoPlist": "Info.plist",
       "hardenedRuntime": true

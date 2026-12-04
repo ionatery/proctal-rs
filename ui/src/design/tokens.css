@@ -2,6 +2,7 @@
    Every modern value has a plain fallback declared first; @supports layers the upgrade on top. */
 :root {
   color-scheme: light dark;
+  accent-color: var(--ember-fill);
 
   /* ---- Fallback palette (hex, prefers-color-scheme) ---- */
   --ember: #8a5116; /* accent text/icons, live state (dark enough for 4.5:1 on worst-case glass) */
@@ -52,13 +53,36 @@
   --glass-highlight: rgb(255 255 255 / 0.5);
   --glass-blur: 18px; /* never above 20px */
 
-  /* Motion. <= 250 ms. Zeroed under reduced motion. */
-  --dur-fast: 120ms;
-  --dur-morph: 220ms;
-  --dur-pulse: 1600ms;
-  --dur-reveal: 240ms;
+  /* Type scale (px) and optical sizing */
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-base: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+
+  /* Elevation: one scale for every surface */
+  --shadow-3: 0 2px 4px rgb(0 0 0 / 0.06), 0 10px 24px rgb(0 0 0 / 0.12), 0 28px 56px rgb(0 0 0 / 0.16);
+  --sheen: linear-gradient(155deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.04) 34%, transparent 60%);
+
+  /* Window surfaces. Native glass modes (data-glass) make these see-through; see the block below. */
+  --window-bg: var(--surface);
+  --pane-bg: var(--surface);
+  --sidebar-bg: linear-gradient(to bottom, color-mix(in srgb, var(--surface-sunk) 88%, var(--surface)), var(--surface-sunk));
+  --card-bg: var(--surface-raised);
+  --panel-bg: var(--glass-bg);
+  --read-layer: color-mix(in srgb, var(--surface-raised) 45%, transparent);
+
+  /* Motion: the only set. Durations, then easings. All zero under reduced motion. */
+  --dur-1: 120ms; /* hover, press */
+  --dur-2: 220ms; /* morphs, reveals */
+  --dur-3: 420ms; /* bars, rings, page */
+  --dur-breathe: 3600ms; /* listening glow, only while listening */
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --spring: cubic-bezier(0.2, 0.9, 0.3, 1); /* snappy, tiny overshoot */
+  --spring-soft: cubic-bezier(0.25, 0.8, 0.25, 1); /* no overshoot */
+  --spring-bouncy: cubic-bezier(0.3, 1.4, 0.4, 1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -114,10 +138,12 @@
   }
 }
 
-/* Spring easing via linear(): overshoot of ~3%, settles inside the duration. */
+/* Real springs via linear(). */
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
-    --ease-spring: linear(0, 0.32 7%, 0.68 15%, 0.9 25%, 1.025 38%, 1.03 46%, 1.008 62%, 0.997 80%, 1);
+    --spring: linear(0, 0.32 7%, 0.68 15%, 0.9 25%, 1.025 38%, 1.03 46%, 1.008 62%, 0.997 80%, 1);
+    --spring-soft: linear(0, 0.18 8%, 0.45 18%, 0.7 30%, 0.88 44%, 0.96 58%, 0.99 74%, 1);
+    --spring-bouncy: linear(0, 0.4 8%, 0.9 17%, 1.12 27%, 1.08 36%, 0.97 50%, 1.01 65%, 0.998 80%, 1);
   }
 }
 
@@ -134,31 +160,74 @@
 }
 
 .glass {
-  background: var(--glass-bg);
+  background: var(--sheen), var(--glass-bg);
   border: var(--hair) solid var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-2);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgb(0 0 0 / 0.06), var(--shadow-2);
+}
+
+/* Native glass: Rust sets data-glass to liquid | vibrancy | mica | acrylic when the OS material is
+   behind the (transparent) webview. The page stops painting its own backdrop and only tints it;
+   blur is pointless over a transparent window. "none" (no effect, or Reduce Transparency) is fully solid;
+   a missing attribute (plain browser, dev) keeps the CSS glass recipe. */
+:root[data-glass]:not([data-glass='none']) {
+  --window-bg: transparent;
+  --pane-bg: color-mix(in srgb, var(--surface) 74%, transparent);
+  --sidebar-bg: color-mix(in srgb, var(--surface-sunk) 30%, transparent);
+  --card-bg: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+  --panel-bg: color-mix(in srgb, Canvas 16%, transparent);
+  --read-layer: color-mix(in srgb, var(--surface-raised) 58%, transparent);
+}
+:root:root[data-glass='mica'] {
+  --pane-bg: color-mix(in srgb, var(--surface) 82%, transparent);
+}
+/* macOS: the Sidebar material spans the whole main window, so only the sidebar stays see-through;
+   the content area is a solid system background. Overlay corners match the native 16 px radius. */
+:root:root[data-glass='vibrancy'] {
+  --pane-bg: var(--surface);
+  --card-bg: var(--surface-raised);
+  --r-panel: 16px;
+}
+:root:root[data-glass='liquid'] {
+  --panel-bg: color-mix(in srgb, Canvas 10%, transparent);
+  --r-panel: 16px;
+}
+:root[data-glass]:not([data-glass='none']) .overlay.glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Reduce Transparency: Rust sets this attribute (WebKit lacks prefers-reduced-transparency). Everything solid. */
 :root[data-reduce-transparency] {
   --glass-bg: var(--surface-raised);
 }
+:root[data-reduce-transparency][data-glass],
+:root[data-glass='none'] {
+  --window-bg: var(--surface);
+  --pane-bg: var(--surface);
+  --sidebar-bg: var(--surface-sunk);
+  --card-bg: var(--surface-raised);
+  --panel-bg: var(--surface-raised);
+  --read-layer: color-mix(in srgb, var(--surface-raised) 45%, transparent);
+}
+:root[data-glass='none'] { --glass-bg: var(--surface-raised); }
 :root[data-reduce-transparency] .glass,
-:root[data-reduce-transparency] .glass * {
+:root[data-reduce-transparency] .glass *,
+:root[data-glass='none'] .glass,
+:root[data-glass='none'] .glass * {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
 @media (prefers-reduced-transparency: reduce) {
-  :root { --glass-bg: var(--surface-raised); }
+  :root { --glass-bg: var(--surface-raised); --panel-bg: var(--surface-raised); }
   .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-fast: 0ms;
-    --dur-morph: 0ms;
-    --dur-pulse: 0ms;
-    --dur-reveal: 0ms;
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+    --dur-breathe: 0ms;
   }
   *, *::before, *::after {
     animation-duration: 0ms !important;
@@ -169,4 +238,41 @@
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+/* Higher contrast: stronger hairlines and glass borders. */
+@media (prefers-contrast: more) {
+  :root {
+    --hairline: light-dark(rgba(30, 24, 16, 0.5), rgba(255, 245, 230, 0.55));
+    --hairline-strong: light-dark(rgba(30, 24, 16, 0.75), rgba(255, 245, 230, 0.8));
+    --glass-border: light-dark(rgba(30, 24, 16, 0.6), rgba(255, 245, 230, 0.65));
+  }
+}
+
+/* Windows High Contrast and other forced-colors modes: system colours, real borders, no glass. */
+@media (forced-colors: active) {
+  :root {
+    --hairline: CanvasText;
+    --hairline-strong: CanvasText;
+    --glass-border: CanvasText;
+    --glass-bg: Canvas;
+    --sheen: none;
+    --panel-bg: Canvas;
+    --window-bg: Canvas;
+    --pane-bg: Canvas;
+    --sidebar-bg: Canvas;
+    --card-bg: Canvas;
+    --read-layer: Canvas;
+    --focus: Highlight;
+  }
+  .glass, .glass * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .glass { border: 1px solid CanvasText; box-shadow: none; background: Canvas; }
+  /* Masks that fade edges hide text against the system background. */
+  .answer, .rail-list { -webkit-mask-image: none; mask-image: none; }
+  button, select, input, textarea { border: 1px solid ButtonText; }
+  button[aria-pressed='true'], button[aria-current='page'], button[aria-checked='true'] { outline: 2px solid Highlight; }
+  :focus-visible { outline: 2px solid Highlight; }
 }

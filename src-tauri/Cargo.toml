@@ -20,32 +20,40 @@ tauri-build = { version = "2.8.0", features = ["isolation"] }
 [dependencies]
 proctal-core.workspace = true
 proctal-platform.workspace = true
-tauri = { version = "=2.13.0", features = ["isolation", "tray-icon"] }
+tauri = { version = "=2.13.0", features = ["isolation", "tray-icon", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-dialog = "2.9.0"
 serde.workspace = true
+# Required by the `tauri::generate_context!` expansion.
 serde_json.workspace = true
-tokio = { workspace = true, features = ["sync", "time", "macros"] }
-tokio-util.workspace = true
-futures.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 tracing.workspace = true
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.9"
-base64 = "0.23.1"
 uuid.workspace = true
-bytes.workspace = true
 percent-encoding = "2"
-image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 tauri-plugin-clipboard-manager = "2.5.0"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
 
+# Native glass (Mica/Acrylic on Windows, NSVisualEffectView / Liquid Glass on macOS).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+window-vibrancy = "=0.8.1"
+
+# Non-activating NSPanel overlay. Needs tauri's `macos-private-api` feature (enabled above,
+# paired with `macOSPrivateApi: true` in tauri.conf.json; also required for transparent windows).
+[target.'cfg(target_os = "macos")'.dependencies]
+tauri-nspanel = "=2.1.1"
+
 [features]
 # `cargo build` serves the embedded ui/dist; `tauri dev` passes --no-default-features and
 # loads the Vite dev server instead.
-default = ["custom-protocol"]
+default = ["custom-protocol", "liquid-glass"]
+# Real macOS 26 Liquid Glass (NSGlassEffectView via window-vibrancy 0.8.1) on the overlay.
+# Falls back to NSVisualEffectView vibrancy at runtime on older macOS. Inert off macOS.
+liquid-glass = []
 custom-protocol = ["tauri/custom-protocol"]

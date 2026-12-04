@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::state::AppState;
-use crate::windows;
+use crate::shell;
 
 #[derive(Clone, Copy)]
 enum Hotkey {
@@ -31,7 +31,7 @@ impl Hotkey {
 
     fn run(self, app: &AppHandle) {
         if matches!(self, Hotkey::ShowHide) {
-            windows::toggle_overlay(app);
+            shell::toggle_overlay(app);
             return;
         }
         let state = app.state::<Arc<AppState>>().inner().clone();

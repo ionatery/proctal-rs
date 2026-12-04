@@ -17,13 +17,19 @@
     {/each}
   </ul>
   {#if feedback.worked.length}
-    <h3 class="worked">What worked</h3>
-    <ul class="points">{#each feedback.worked as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
+    <section style:--n={1}>
+      <h3 class="worked">What worked</h3>
+      <ul class="points">{#each feedback.worked as w}<li>{w}</li>{/each}</ul>
+    </section>
   {/if}
   {#if feedback.improve.length}
-    <h3 class="improve">Improve</h3>
-    <ul class="points improve">{#each feedback.improve as w, i}<li style:--i={i}>{w}</li>{/each}</ul>
+    <section style:--n={2}>
+      <h3 class="improve">Improve</h3>
+      <ul class="points improve">{#each feedback.improve as w}<li>{w}</li>{/each}</ul>
+    </section>
   {/if}
-  <h3>Model answer</h3>
-  <Markdown text={feedback.model_answer} />
+  <section style:--n={3}>
+    <h3>Model answer</h3>
+    <Markdown text={feedback.model_answer} />
+  </section>
 </div>

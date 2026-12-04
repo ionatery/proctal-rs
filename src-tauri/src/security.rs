@@ -45,3 +45,37 @@ pub fn validate_link(raw: &str) -> Option<Url> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nav(s: &str) -> bool {
+        navigation_allowed(&Url::parse(s).unwrap())
+    }
+
+    #[test]
+    fn navigation_allows_only_app_origins() {
+        assert!(nav("http://tauri.localhost/index.html"));
+        assert!(nav("tauri://localhost/overlay.html"));
+        assert!(nav("http://isolation.localhost/index.html"));
+        assert!(nav("about:blank"));
+        assert!(!nav("https://example.com/"));
+        assert!(!nav("http://tauri.localhost.evil.com/"));
+        assert!(!nav("file:///c:/windows/win.ini"));
+        assert!(!nav("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn links_are_https_or_mailto_without_credentials() {
+        assert!(validate_link("https://example.com/a?b=1").is_some());
+        assert!(validate_link("  https://example.com ").is_some());
+        assert!(validate_link("mailto:a@example.com").is_some());
+        assert!(validate_link("http://example.com").is_none());
+        assert!(validate_link("https://user:pw@example.com").is_none());
+        assert!(validate_link("https://user@example.com").is_none());
+        assert!(validate_link("file:///etc/passwd").is_none());
+        assert!(validate_link("javascript:alert(1)").is_none());
+        assert!(validate_link("not a url").is_none());
+    }
+}

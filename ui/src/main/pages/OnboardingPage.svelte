@@ -114,7 +114,7 @@
 </div>
 
 <style>
-  .onb { display: flex; flex-direction: column; height: 100%; background: var(--surface); }
+  .onb { display: flex; flex-direction: column; height: 100%; background: var(--pane-bg); }
   .inner { flex: 1; min-height: 0; padding: 0 var(--s6) var(--s6); width: 100%; max-width: 700px; margin: 0 auto; }
   .steps { list-style: none; display: flex; gap: var(--s4); padding: 0; margin: 0 0 var(--s5); color: var(--text-2); }
   .steps li { display: flex; align-items: center; gap: var(--s2); }

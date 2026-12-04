@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::{quarantine, storage_err, write_atomic};
-use crate::{ContextDocument, Result};
+use crate::{ContextDocument, DocKind, Result};
 
 pub struct DocumentsStore {
     path: PathBuf,
@@ -47,6 +47,25 @@ impl DocumentsStore {
         Ok(docs)
     }
 
+    /// Creates (`id == None`: new id and import time `now_ms`) or updates a document from
+    /// user-edited fields. Returns the document and the new list.
+    pub fn save_input(
+        &self,
+        id: Option<Uuid>,
+        title: String,
+        kind: DocKind,
+        text: String,
+        imported_at: i64,
+    ) -> Result<(ContextDocument, Vec<ContextDocument>)> {
+        let (id, imported_at) = match id {
+            Some(id) => (id, imported_at),
+            None => (Uuid::new_v4(), super::now_ms()),
+        };
+        let doc = ContextDocument { id, title, kind, text, imported_at };
+        let docs = self.upsert(doc.clone())?;
+        Ok((doc, docs))
+    }
+
     pub fn remove(&self, id: Uuid) -> Result<Vec<ContextDocument>> {
         let mut docs = self.load()?;
         docs.retain(|d| d.id != id);
@@ -77,6 +96,17 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(s.load().unwrap()[0].text, "edited");
         assert_eq!(s.remove(a.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn save_input_assigns_id_and_time_only_when_creating() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = DocumentsStore::new(dir.path());
+        let (a, all) = s.save_input(None, "t".into(), DocKind::Notes, "x".into(), 0).unwrap();
+        assert!(a.imported_at > 0 && all.len() == 1);
+        let (b, all) = s.save_input(Some(a.id), "t2".into(), DocKind::Notes, "y".into(), 5).unwrap();
+        assert_eq!((b.id, b.imported_at, all.len()), (a.id, 5, 1));
+        assert_eq!(s.load().unwrap()[0].title, "t2");
     }
 
     #[test]

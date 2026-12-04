@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { AppPreferences } from '../../ipc';
+  import { toast } from '../toast.svelte';
   import Toggle from '../Toggle.svelte';
 
   let { prefs, patch }: { prefs: AppPreferences; patch: (c: Partial<AppPreferences>) => void } = $props();
@@ -16,11 +17,9 @@
   // svelte-ignore state_referenced_locally
   let instructions = $state(prefs.custom_instructions);
   const dirty = $derived(instructions !== prefs.custom_instructions);
-  let saved = $state(false);
   function saveInstructions() {
     patch({ custom_instructions: instructions });
-    saved = true;
-    setTimeout(() => (saved = false), 2000);
+    toast('Instructions saved');
   }
 </script>
 
@@ -50,7 +49,6 @@
     <textarea rows="5" aria-label="Custom instructions" bind:value={instructions} placeholder="For example: keep answers under 90 seconds spoken, and mention trade-offs."></textarea>
     <div class="inline">
       <button class="btn" type="submit" disabled={!dirty}>Save instructions</button>
-      {#if saved}<span class="status" role="status" data-ok>Saved.</span>{/if}
     </div>
   </form>
 </section>

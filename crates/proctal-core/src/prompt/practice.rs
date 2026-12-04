@@ -1,6 +1,8 @@
 //! Practice mode prompts: question generation and rubric scoring, with strict JSON
 //! schemas (`AnswerRequest::json_schema`) and tolerant parsers for the replies.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Value};
 
 use crate::prompt::retriever::{document_overview, ContextRetriever};
@@ -89,8 +91,66 @@ pub fn scoring_instructions() -> String {
     )
 }
 
-/// Request that makes `count` questions grounded in the résumé and JD.
-pub fn questions_request(prefs: &AppPreferences, docs: &[ContextDocument], count: u8) -> Result<AnswerRequest> {
+/// Categories the practice mix can weight, in the order they are listed in the prompt.
+pub const MIX_CATEGORIES: [&str; 3] = ["Behavioural", "System design", "Coding"];
+/// Largest weight for one category.
+pub const MAX_MIX_WEIGHT: u8 = 10;
+
+/// Splits `count` questions across the weighted categories (largest-remainder rounding, ties
+/// to the earlier category). Unknown keys are ignored, weights clamp to 0..=10 and keys match
+/// case-insensitively. `None` or all-zero weights give `None` (balanced).
+pub fn mix_allocation(mix: Option<&BTreeMap<String, u8>>, count: u8) -> Option<Vec<(&'static str, u8)>> {
+    let mix = mix?;
+    let weights: Vec<u32> = MIX_CATEGORIES
+        .iter()
+        .map(|cat| {
+            mix.iter()
+                .filter(|(k, _)| k.trim().eq_ignore_ascii_case(cat))
+                .map(|(_, w)| u32::from((*w).min(MAX_MIX_WEIGHT)))
+                .sum::<u32>()
+                .min(u32::from(MAX_MIX_WEIGHT))
+        })
+        .collect();
+    let total: u32 = weights.iter().sum();
+    if total == 0 {
+        return None;
+    }
+    let count = u32::from(count);
+    let mut alloc: Vec<(usize, u32, u32)> =
+        weights.iter().enumerate().map(|(i, w)| (i, w * count / total, w * count % total)).collect();
+    let mut left = count - alloc.iter().map(|a| a.1).sum::<u32>();
+    let mut by_rem: Vec<usize> = (0..alloc.len()).collect();
+    by_rem.sort_by(|&a, &b| alloc[b].2.cmp(&alloc[a].2).then(a.cmp(&b)));
+    for i in by_rem {
+        if left == 0 {
+            break;
+        }
+        if weights[i] > 0 {
+            alloc[i].1 += 1;
+            left -= 1;
+        }
+    }
+    Some(alloc.into_iter().filter(|a| a.1 > 0).map(|(i, n, _)| (MIX_CATEGORIES[i], n as u8)).collect())
+}
+
+fn mix_sentence(mix: Option<&BTreeMap<String, u8>>, count: u8) -> String {
+    match mix_allocation(mix, count) {
+        Some(parts) => {
+            let list = parts.iter().map(|(c, n)| format!("{n} {c}")).collect::<Vec<_>>().join(", ");
+            format!("Follow this category split exactly: {list}. Use those exact category names.")
+        }
+        None => "Mix behavioural questions with role-specific technical ones.".to_string(),
+    }
+}
+
+/// Request that makes `count` questions grounded in the résumé and JD. `mix` weights the
+/// Behavioural / System design / Coding categories (`None` = balanced).
+pub fn questions_request(
+    prefs: &AppPreferences,
+    docs: &[ContextDocument],
+    count: u8,
+    mix: Option<&BTreeMap<String, u8>>,
+) -> Result<AnswerRequest> {
     let model = practice_model(prefs)?;
     let overview = document_overview(docs, 14_000);
     let grounding = if overview.is_empty() {
@@ -98,8 +158,9 @@ pub fn questions_request(prefs: &AppPreferences, docs: &[ContextDocument], count
     } else {
         format!("Ground the questions in these documents:\n\n{overview}")
     };
+    let split = mix_sentence(mix, count);
     let text = format!(
-        "Write {count} interview questions, in the order a real interviewer would ask them: start with a warm-up, mix behavioural questions with role-specific technical ones, and make each question probe something specific from the résumé or job description (a project, a skill, a gap). One question each; no answers, hints or numbering. Give each a short category such as Behavioural, System design, Coding or Role knowledge.\n\n{grounding}"
+        "Write {count} interview questions, in the order a real interviewer would ask them: start with a warm-up, and make each question probe something specific from the résumé or job description (a project, a skill, a gap). One question each; no answers, hints or numbering. Give each a short category such as Behavioural, System design, Coding or Role knowledge. {split}\n\n{grounding}"
     );
     Ok(AnswerRequest {
         model,
@@ -257,13 +318,43 @@ mod tests {
     #[test]
     fn questions_request_is_grounded_and_schema_bound() {
         let docs = vec![doc(DocKind::Resume, "Led migration to Kubernetes."), doc(DocKind::JobDescription, "Staff SRE role.")];
-        let r = questions_request(&prefs(), &docs, 3).unwrap();
+        let r = questions_request(&prefs(), &docs, 3, None).unwrap();
         assert_eq!(r.model, "deep");
         let body = &r.messages[0].text;
         assert!(body.contains("Write 3") && body.contains("Kubernetes") && body.contains("Staff SRE"));
         let schema = r.json_schema.unwrap();
         assert_eq!(schema["required"][0], "questions");
         assert!(r.instructions.contains("mock interviewer"));
+    }
+
+    fn mix(pairs: &[(&str, u8)]) -> BTreeMap<String, u8> {
+        pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect()
+    }
+
+    #[test]
+    fn mix_allocation_follows_weights_and_always_sums_to_count() {
+        let m = mix(&[("Behavioural", 5), ("System design", 5), ("Coding", 0)]);
+        assert_eq!(mix_allocation(Some(&m), 4), Some(vec![("Behavioural", 2), ("System design", 2)]));
+        let m = mix(&[("Behavioural", 10), ("Coding", 5)]);
+        assert_eq!(mix_allocation(Some(&m), 5), Some(vec![("Behavioural", 3), ("Coding", 2)]));
+        let m = mix(&[("behavioural", 1), ("Coding", 1), ("System design", 1), ("Other", 9)]);
+        for count in 1..=10u8 {
+            let a = mix_allocation(Some(&m), count).unwrap();
+            assert_eq!(a.iter().map(|(_, n)| u32::from(*n)).sum::<u32>(), u32::from(count));
+        }
+        assert_eq!(mix_allocation(Some(&mix(&[("Coding", 200)])), 3), Some(vec![("Coding", 3)]));
+        assert_eq!(mix_allocation(None, 5), None);
+        assert_eq!(mix_allocation(Some(&mix(&[("Coding", 0), ("Nonsense", 7)])), 5), None, "no usable weight = balanced");
+    }
+
+    #[test]
+    fn mix_reaches_the_prompt() {
+        let m = mix(&[("Behavioural", 0), ("System design", 3), ("Coding", 7)]);
+        let r = questions_request(&prefs(), &[], 10, Some(&m)).unwrap();
+        let body = &r.messages[0].text;
+        assert!(body.contains("3 System design, 7 Coding"), "{body}");
+        let balanced = questions_request(&prefs(), &[], 10, None).unwrap();
+        assert!(balanced.messages[0].text.contains("Mix behavioural"));
     }
 
     #[test]
@@ -283,7 +374,7 @@ mod tests {
     #[test]
     fn requests_need_a_model() {
         let p = AppPreferences::default();
-        assert_eq!(questions_request(&p, &[], 3).unwrap_err(), ProctalError::NotConfigured);
+        assert_eq!(questions_request(&p, &[], 3, None).unwrap_err(), ProctalError::NotConfigured);
     }
 
     #[test]

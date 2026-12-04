@@ -28,14 +28,14 @@ impl HistoryStore {
         Ok(all.into_iter().skip(offset).take(limit).collect())
     }
 
-    pub fn read(&self, id: Uuid) -> Result<Option<HistoryEntry>> {
+    /// Newest first, keeping entries whose question, answer or feedback contains `query`
+    /// (case-insensitive). A blank query matches everything.
+    pub fn search(&self, query: &str, offset: usize, limit: usize) -> Result<Vec<HistoryEntry>> {
+        let q = query.trim().to_lowercase();
         let _g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
-        Ok(self.read_all()?.into_iter().find(|e| e.id == id))
-    }
-
-    pub fn count(&self) -> Result<usize> {
-        let _g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
-        Ok(self.read_all()?.len())
+        let mut all = self.read_all()?;
+        all.reverse();
+        Ok(all.into_iter().filter(|e| q.is_empty() || matches(e, &q)).skip(offset).take(limit).collect())
     }
 
     /// Removes one entry (rewrites the file atomically).
@@ -71,6 +71,18 @@ impl HistoryStore {
             .filter_map(|l| serde_json::from_str(l).ok())
             .collect())
     }
+}
+
+/// `q` must already be lower-case.
+fn matches(e: &HistoryEntry, q: &str) -> bool {
+    let has = |s: &str| s.to_lowercase().contains(q);
+    has(&e.question)
+        || has(&e.answer)
+        || e.feedback.as_ref().is_some_and(|f| {
+            has(&f.model_answer)
+                || f.worked.iter().chain(&f.improve).any(|s| has(s))
+                || f.scores.iter().any(|s| has(&s.criterion) || has(&s.note))
+        })
 }
 
 impl HistorySink for HistoryStore {
@@ -110,9 +122,31 @@ mod tests {
         }
         let page = s.list(1, 2).unwrap();
         assert_eq!(page.iter().map(|e| e.question.as_str()).collect::<Vec<_>>(), ["q3", "q2"]);
-        assert_eq!(s.count().unwrap(), 5);
+        assert_eq!(s.list(0, usize::MAX).unwrap().len(), 5);
         let text = std::fs::read_to_string(dir.path().join("history.jsonl")).unwrap();
         assert_eq!(text.lines().count(), 5, "one JSON object per line even with newlines in text");
+    }
+
+    #[test]
+    fn search_is_case_insensitive_covers_feedback_and_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = HistoryStore::new(dir.path());
+        s.append(&entry("Tell me about Kubernetes", 1)).unwrap();
+        let mut fb = entry("unrelated", 2);
+        fb.feedback = Some(crate::PracticeFeedback {
+            question_index: 1,
+            scores: vec![],
+            worked: vec!["Clear KUBERNETES story".into()],
+            improve: vec![],
+            model_answer: String::new(),
+        });
+        s.append(&fb).unwrap();
+        s.append(&entry("other", 3)).unwrap();
+        let hits = s.search("  kubernetes ", 0, 10).unwrap();
+        assert_eq!(hits.iter().map(|e| e.at_ms).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(s.search("kubernetes", 1, 10).unwrap().len(), 1);
+        assert_eq!(s.search("", 0, 10).unwrap().len(), 3);
+        assert!(s.search("zzz", 0, 10).unwrap().is_empty());
     }
 
     #[test]
@@ -128,7 +162,7 @@ mod tests {
         t.push_str("{\"id\":\"half");
         std::fs::write(&path, t).unwrap();
         assert_eq!(s.list(0, 10).unwrap().len(), 2);
-        assert_eq!(s.read(a.id).unwrap().unwrap().question, "a");
+        assert_eq!(s.list(0, 10).unwrap().iter().find(|e| e.id == a.id).unwrap().question, "a");
         s.delete(a.id).unwrap();
         assert_eq!(s.list(0, 10).unwrap().len(), 1);
         s.clear().unwrap();

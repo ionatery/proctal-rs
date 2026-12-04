@@ -13,6 +13,7 @@ const COMMANDS: &[&str] = &[
     "secret_has",
     "test_connection",
     "capture_screen",
+    "add_image",
     "set_editor_focus",
     "hide_overlay",
     "show_main_window",

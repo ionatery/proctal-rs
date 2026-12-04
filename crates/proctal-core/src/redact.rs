@@ -45,9 +45,6 @@ impl<T> Redacted<T> {
     pub fn expose(&self) -> &T {
         &self.0
     }
-    pub fn into_inner(self) -> T {
-        self.0
-    }
 }
 
 impl<T: RedactLen> fmt::Debug for Redacted<T> {
