@@ -1,4 +1,4 @@
-/* Overlay. One glass panel + the More tray (2 glass surfaces). Everything else is tinted, not blurred.
+/* Overlay. One glass panel + the More menu (2 glass surfaces). Everything else is tinted, not blurred.
    Liquid-glass treatment is layered CSS only: translucency + saturation + sheen + edge light (no SVG filters). */
 .overlay {
   --glow: var(--listening);
@@ -140,8 +140,8 @@
   to { transform: scale(1.6); opacity: 0; }
 }
 
-/* More tray: Popover API (top layer, light dismiss, Esc). Entry/exit via @starting-style + allow-discrete. */
-.tray[popover] {
+/* More menu: Popover API (top layer, light dismiss, Esc). Entry/exit via @starting-style + allow-discrete. */
+.more-menu[popover] {
   position: fixed;
   inset: auto;
   top: 52px;
@@ -156,14 +156,14 @@
   transform: scale(0.94) translateY(-6px);
   transition: opacity var(--dur-2) var(--ease), transform var(--dur-2) var(--spring), display var(--dur-2) allow-discrete, overlay var(--dur-2) allow-discrete;
 }
-.tray[popover]:popover-open { opacity: 1; transform: none; }
+.more-menu[popover]:popover-open { opacity: 1; transform: none; }
 @starting-style {
-  .tray[popover]:popover-open { opacity: 0; transform: scale(0.94) translateY(-6px); }
+  .more-menu[popover]:popover-open { opacity: 0; transform: scale(0.94) translateY(-6px); }
 }
-.tray hr { border: 0; border-top: var(--hair) solid var(--hairline); margin: var(--s1) var(--s2); }
-.tray .item { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 6px var(--s3); border-radius: var(--r-control); cursor: default; }
-.tray .item:hover { background: var(--ember-fill); color: var(--ember-ink); }
-.tray .item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.more-menu hr { border: 0; border-top: var(--hair) solid var(--hairline); margin: var(--s1) var(--s2); }
+.more-menu .item { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 6px var(--s3); border-radius: var(--r-control); cursor: default; }
+.more-menu .item:hover { background: var(--ember-fill); color: var(--ember-ink); }
+.more-menu .item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 /* Ask editor (solid: not a glass surface). Height morph is a view transition. */
 .ask { display: flex; flex-direction: column; gap: var(--s2); flex: none; view-transition-name: ask; }
@@ -190,9 +190,9 @@
 .rail-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-group); }
 .rail-toggle .status { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .rail-list {
-  max-height: 108px;
+  max-height: calc(var(--caption-px, 13px) * 5.6 + 20px); /* ~4 lines at any caption size (108px at 13px) */
   padding: var(--s1) var(--s3) var(--s2);
-  font-size: var(--fs-base);
+  font-size: var(--caption-px, var(--fs-base));
   text-wrap: pretty;
   scroll-behavior: smooth;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 8px);
@@ -261,14 +261,20 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dot.live::after, .skeleton, .glow { animation: none; }
-  .tray[popover], .tray[popover]:popover-open { transition: none; }
+  .more-menu[popover], .more-menu[popover]:popover-open { transition: none; }
 }
 
 /* Image drop target */
 .overlay.dropping { outline: 2px dashed var(--ember); outline-offset: -6px; }
 .drop-hint { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; pointer-events: none; font-size: 15px; font-weight: 600; color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent); border-radius: inherit; }
 
-/* More tray: opacity slider */
-.tray .opacity { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: var(--s2); padding: 4px var(--s3); }
-.tray .opacity input { min-width: 0; padding: 0; accent-color: var(--ember-fill); }
-.tray .opacity .tnum { text-align: end; color: var(--text-2); }
+/* More menu: opacity slider */
+.more-menu .opacity { display: grid; grid-template-columns: auto 1fr 3.2em; align-items: center; gap: var(--s2); padding: 4px var(--s3); }
+.more-menu .opacity input { min-width: 0; padding: 0; accent-color: var(--ember-fill); }
+.more-menu .opacity .tnum { text-align: end; color: var(--text-2); }
+.more-menu .textsize { display: grid; grid-template-columns: 1fr auto 3.6em auto; align-items: center; gap: var(--s2); padding: 4px var(--s3); }
+.more-menu .textsize .tnum { text-align: center; color: var(--text-2); }
+.more-menu .textsize .step { padding: 2px var(--s2); min-width: 2.4em; border: var(--hair) solid var(--hairline-strong); border-radius: var(--r-control); background: var(--surface); cursor: default; }
+.more-menu .textsize .step:hover:not(:disabled) { background: var(--ember-fill); color: var(--ember-ink); }
+.more-menu .textsize .step:disabled { opacity: 0.45; }
+.more-menu .textsize .step:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }

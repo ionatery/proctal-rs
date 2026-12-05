@@ -149,6 +149,34 @@ pub fn set_overlay_opacity(app: &AppHandle, value: f32, save: bool) {
     }
 }
 
+/// Tells both windows the three text-size prefs (the overlay applies the answer and caption
+/// sizes live; both apply the interface scale). Sent after every prefs save.
+pub fn notify_prefs(app: &AppHandle, p: &proctal_core::AppPreferences) {
+    eval_all(
+        app,
+        &format!(
+            "window.dispatchEvent(new CustomEvent('proctal:prefs',{{detail:{{answer_font_px:{},caption_font_px:{},ui_scale_pct:{}}}}}))",
+            p.answer_font_px, p.caption_font_px, p.ui_scale_pct
+        ),
+    );
+}
+
+/// Sets and saves the answer text size (clamped), then tells both windows. Used by the
+/// overlay's A-/A+ buttons and the adjust-mode `[` / `]` keys.
+pub fn set_answer_font(app: &AppHandle, px: u8) {
+    let Some(state) = app.try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let px = px.clamp(
+        proctal_core::store::FONT_PX_MIN,
+        proctal_core::store::FONT_PX_MAX,
+    );
+    match state.update_prefs(|p| p.answer_font_px = px) {
+        Ok(()) => notify_prefs(app, &state.prefs_snapshot()),
+        Err(e) => tracing::warn!(error = %e, "couldn't save the answer text size"),
+    }
+}
+
 /// Tells the overlay page that adjust mode started or ended (it shows the key hint).
 pub fn notify_adjust(app: &AppHandle, active: bool) {
     if let Some(w) = app.get_webview_window(OVERLAY) {
@@ -258,8 +286,8 @@ pub fn create_all(app: &AppHandle, reduce_transparency: bool) -> tauri::Result<(
 }
 
 /// Closing the main window (X, Alt+F4, Cmd+W) hides it instead of destroying it, on every OS,
-/// so the tray's "Open Proctal", the overlay's button, a second launch and `show_main_window`
-/// can always bring it back. The app quits only from the tray menu.
+/// so the overlay's "Open Proctal", a second launch, the macOS Dock icon and `show_main_window`
+/// can always bring it back. The app quits only through `quit_app` (the "Quit Proctal" items).
 fn install_main_close(w: &tauri::WebviewWindow) {
     let app = w.app_handle().clone();
     let win = w.clone();
@@ -270,24 +298,18 @@ fn install_main_close(w: &tauri::WebviewWindow) {
         if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
             api.prevent_close();
             let _ = win.hide();
-            // macOS: drop the Dock icon and Cmd-Tab entry again.
-            #[cfg(target_os = "macos")]
-            mac::set_policy(&app, false);
-            #[cfg(not(target_os = "macos"))]
-            let _ = &app;
         }
     });
 }
 
-#[cfg(target_os = "macos")]
-pub fn mac_init_policy(app: &AppHandle) {
-    mac::set_policy(app, false);
+/// Cancels the engine cleanly, ends adjust mode (releases its global keys), then exits.
+pub fn quit(app: &AppHandle, state: &AppState) {
+    adjust::exit(app);
+    state.engine.shutdown();
+    app.exit(0);
 }
 
 pub fn show_main(app: &AppHandle) {
-    // Dock icon and Cmd-Tab entry while the main window is open.
-    #[cfg(target_os = "macos")]
-    mac::set_policy(app, true);
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -378,7 +400,7 @@ pub fn set_editor_focus(app: &AppHandle, focused: bool) {
 mod mac {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use tauri::{ActivationPolicy, AppHandle, WebviewWindow};
+    use tauri::{AppHandle, WebviewWindow};
     use tauri_nspanel::{
         tauri_panel, CollectionBehavior, ManagerExt, Panel, PanelLevel, StyleMask, WebviewWindowExt,
     };
@@ -453,18 +475,6 @@ mod mac {
             p.resign_key_window();
         }
     }
-
-    /// Regular policy (Dock icon, Cmd-Tab) while the main window is visible, else Accessory.
-    pub fn set_policy(app: &AppHandle, regular: bool) {
-        let p = if regular {
-            ActivationPolicy::Regular
-        } else {
-            ActivationPolicy::Accessory
-        };
-        if let Err(e) = app.set_activation_policy(p) {
-            tracing::warn!(error = %e, "set_activation_policy failed");
-        }
-    }
 }
 
 #[cfg(windows)]
@@ -476,8 +486,9 @@ mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE,
-        SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
+        GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE,
+        MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY,
+        WS_EX_NOACTIVATE,
     };
 
     use super::EDITOR_FOCUS;

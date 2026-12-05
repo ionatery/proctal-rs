@@ -5,7 +5,8 @@
   import { installContextMenu } from '../design/contextMenu';
   import { imageLimitMessage, imageRoom, listenForImages } from '../design/imageInput';
   import { transition } from '../design/vt';
-  import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, setEditorFocus, setOverlayOpacity, showMainWindow, subscribe } from '../ipc';
+  import { captureScreen, getPrefs, hideOverlay, levels, perform, phase, quitApp, setAnswerFont, setEditorFocus, setOverlayOpacity, showMainWindow, subscribe } from '../ipc';
+  import { ANSWER_PX, applyScale, CAPTION_PX, clampAnswerPx, clampCaptionPx, onTextPrefs } from '../design/appearance';
   import { toMeter } from '../design/meter';
   import InlineMath from '../markdown/InlineMath.svelte';
   import Markdown from '../markdown/Markdown.svelte';
@@ -24,8 +25,9 @@
   let askOpen = $state(false);
   let askText = $state('');
   let askInput: HTMLTextAreaElement | undefined = $state();
-  let tray: HTMLElement | undefined = $state();
-  let answerPx = $state(17);
+  let moreMenu: HTMLElement | undefined = $state();
+  let answerPx = $state<number>(ANSWER_PX.def);
+  let captionPx = $state<number>(CAPTION_PX.def);
   let dropping = $state(false);
   /** Overlay content opacity (0.35..1). The native glass behind it is unaffected. */
   let opacity = $state(0.96);
@@ -56,6 +58,12 @@
       // Paste works while the overlay has keyboard focus (the Ask box); drops work any time.
       listenForImages((m) => (store.notice = m), (over) => (dropping = over), () => imageRoom(store.images.length)),
       installContextMenu(),
+      // Text sizes and interface scale apply live whenever prefs are saved (either window, or adjust keys).
+      onTextPrefs((p) => {
+        answerPx = clampAnswerPx(p.answer_font_px);
+        captionPx = clampCaptionPx(p.caption_font_px);
+        applyScale(p.ui_scale_pct);
+      }),
     ];
     const onOpacity = (e: Event) => (opacity = (e as CustomEvent<number>).detail);
     const onAdjust = (e: Event) => (adjusting = (e as CustomEvent<{ active: boolean }>).detail.active);
@@ -63,7 +71,9 @@
     window.addEventListener('proctal:adjust', onAdjust);
     void getPrefs().then((p) => {
       captionsOpen = p.show_captions;
-      answerPx = p.answer_font_px;
+      answerPx = clampAnswerPx(p.answer_font_px);
+      captionPx = clampCaptionPx(p.caption_font_px);
+      applyScale(p.ui_scale_pct);
       opacity = p.overlay_opacity;
     });
     // When another app takes focus, drop the focused element. Otherwise the webview restores
@@ -98,9 +108,9 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
-  /** Run a tray action and close the popover. */
+  /** Run a More-menu action and close the popover. */
   function act(fn: () => unknown) {
-    tray?.hidePopover?.();
+    moreMenu?.hidePopover?.();
     void fn();
   }
 
@@ -109,9 +119,10 @@
     else void captureScreen();
   }
   const pct = $derived(Math.round(opacity * 100));
+  const stepAnswer = (d: number) => void setAnswerFont(clampAnswerPx(answerPx + d));
 
   async function openAsk() {
-    tray?.hidePopover?.();
+    moreMenu?.hidePopover?.();
     // Make the overlay focusable and active first: a non-activating window can't take keys.
     await setEditorFocus(true);
     await transition(() => (askOpen = true));
@@ -140,7 +151,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
 
-<main class="overlay glass" class:dropping class:adjusting data-phase={kind} style:--answer-px="{answerPx}px" style:--overlay-opacity={opacity}>
+<main class="overlay glass" class:dropping class:adjusting data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px" style:--overlay-opacity={opacity}>
   <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>
   <div class="sr-only" role="status">{answerStatus}</div>
   {#if dropping}
@@ -167,11 +178,11 @@
     <button class="pill" aria-expanded={askOpen} onclick={openAsk} title="Type a question"><Icon name="ask" /><span class="label">Ask</span></button>
     <button class="pill" onclick={() => perform({ kind: 'StartPractice', count: null, mix: null })} title="Start a practice session"><Icon name="practice" /><span class="label">Practice</span></button>
     <span class="grow" data-tauri-drag-region></span>
-    <button class="pill icon-only" popovertarget="more-tray" aria-label="More actions" title="More"><Icon name="more" size={18} /></button>
+    <button class="pill icon-only" popovertarget="more-menu" aria-label="More actions" title="More"><Icon name="more" size={18} /></button>
     <button class="pill icon-only" onclick={() => hideOverlay()} aria-label="Hide overlay" title="Hide overlay"><Icon name="hide" size={16} /></button>
   </header>
 
-  <div id="more-tray" class="tray glass" popover="auto" aria-label="More actions" bind:this={tray}>
+  <div id="more-menu" class="more-menu glass" popover="auto" aria-label="More actions" bind:this={moreMenu}>
     <button class="item" onclick={() => act(() => perform({ kind: 'CopyAnswer' }))}>Copy answer</button>
     <button class="item" onclick={() => act(() => (store.clearCaptions(), perform({ kind: 'ClearTranscript' })))}>Clear transcript</button>
     <button class="item" onclick={() => act(() => perform({ kind: 'ClearImages' }))}>Remove images</button>
@@ -194,8 +205,15 @@
       />
       <span class="tnum">{pct}%</span>
     </label>
+    <div class="textsize" role="group" aria-label="Answer text size">
+      <span>Text size</span>
+      <button class="step" aria-label="Smaller answer text" disabled={answerPx <= ANSWER_PX.min} onclick={() => stepAnswer(-1)}>A−</button>
+      <span class="tnum" aria-live="polite">{answerPx} px</span>
+      <button class="step" aria-label="Larger answer text" disabled={answerPx >= ANSWER_PX.max} onclick={() => stepAnswer(1)}>A+</button>
+    </div>
     <hr />
     <button class="item" onclick={() => act(() => showMainWindow())}>Open Proctal</button>
+    <button class="item" onclick={() => act(() => quitApp())}>Quit Proctal</button>
   </div>
 
   {#if askOpen}

@@ -6,7 +6,8 @@
   import { imageLimitMessage, imageRoom, listenForImages } from '../design/imageInput';
   import type { IconName } from '../design/icons';
   import { transition } from '../design/vt';
-  import { getPrefs, phase, secretHas, setPrefs, subscribe, type AppPreferences } from '../ipc';
+  import { applyScale, clampAnswerPx, clampCaptionPx, clampScalePct, onTextPrefs } from '../design/appearance';
+  import { getPrefs, phase, quitApp, secretHas, setPrefs, subscribe, type AppPreferences } from '../ipc';
   import Toaster from './Toaster.svelte';
   import { toast } from './toast.svelte';
   import { EngineStore } from '../state/engine.svelte';
@@ -64,15 +65,31 @@
   let prefs = $state<AppPreferences | null>(null);
   // The UI updates at once; the save is debounced so dragging a slider is one write, not one per tick.
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let inflight = 0;
   function patch(change: Partial<AppPreferences>) {
     if (!prefs) return;
+    // Text sizes are clamped here too (the sliders already stay in range; Rust clamps again).
+    if (change.answer_font_px !== undefined) change.answer_font_px = clampAnswerPx(change.answer_font_px);
+    if (change.caption_font_px !== undefined) change.caption_font_px = clampCaptionPx(change.caption_font_px);
+    if (change.ui_scale_pct !== undefined) change.ui_scale_pct = clampScalePct(change.ui_scale_pct);
     prefs = { ...prefs, ...change };
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
+      saveTimer = undefined;
       if (!prefs) return;
-      setPrefs($state.snapshot(prefs) as AppPreferences).catch((e) => toast(e instanceof Error ? e.message : String(e), 'err'));
+      inflight++;
+      setPrefs($state.snapshot(prefs) as AppPreferences)
+        .catch((e) => toast(e instanceof Error ? e.message : String(e), 'err'))
+        .finally(() => inflight--);
     }, 250);
   }
+  // The interface scale and the answer size (also used by the practice captions) follow prefs.
+  $effect(() => {
+    if (prefs) applyScale(prefs.ui_scale_pct);
+  });
+  $effect(() => {
+    if (prefs) document.documentElement.style.setProperty('--answer-px', `${clampAnswerPx(prefs.answer_font_px)}px`);
+  });
   let dropping = $state(false);
 
   // First run: no endpoint or no key. "Skip" and "Finish" are remembered in this webview's storage (UI-only flag).
@@ -108,6 +125,12 @@
       if (!done && (!p.endpoint.trim() || !(await secretHas('api-key')))) onboarding = true;
     });
     const offs = [
+      // Sizes changed elsewhere (overlay A-/A+, adjust keys) show here too. Ignored while our own
+      // save is pending so a slider drag is never pulled back by its own echo.
+      onTextPrefs((t) => {
+        if (!prefs || saveTimer !== undefined || inflight > 0) return;
+        prefs = { ...prefs, ...t };
+      }),
       subscribe(store.apply),
       phase(store.applyPhase),
       listenForImages((m) => toast(m, 'err'), (over) => (dropping = over), () => imageRoom(store.images.length)),
@@ -139,6 +162,11 @@
           {/each}
         </ul>
       {/each}
+      <div class="sidebar-foot">
+        <button class="item quit" onclick={() => quitApp()} title="Quit Proctal (stops listening and closes the overlay)">
+          <span class="glyph"><Icon name="power" size={15} /></span>Quit Proctal
+        </button>
+      </div>
     </nav>
     <main class="content scroll">
       <div class="drag" data-tauri-drag-region></div>

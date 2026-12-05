@@ -39,6 +39,8 @@ const COMMANDS = {
   setEditorFocus: 'set_editor_focus', // { focused: boolean } toggles overlay key-ability
   hideOverlay: 'hide_overlay',
   showMainWindow: 'show_main_window',
+  quitApp: 'quit_app', // (): cancels the engine, then exits the app
+  setAnswerFont: 'set_answer_font', // { px: 13..24 }: Rust clamps, saves and pushes `proctal:prefs` to both windows
   listDevices: 'list_devices', // { speaker: Speaker } -> AudioDevice[]. Interviewer = system-audio (output/loopback) devices -> prefs.output_device; Candidate = microphones -> prefs.input_device. Default device first or flagged is_default.
   listDocuments: 'list_documents', // () -> ContextDocument[] (oldest first)
   importDocument: 'import_document', // RAW BODY: invoke(cmd, Uint8Array, { headers: { 'x-doc-name': encodeURIComponent(fileName) } }). Rust parses (pdf/docx/txt/md; <= 10 MB), guesses `kind` from the name (resume/cv -> Resume, jd/job -> JobDescription, else Notes), stores it, returns ContextDocument. Read with tauri::ipc::Request: body is InvokeBody::Raw.
@@ -203,6 +205,18 @@ export async function hideOverlay(): Promise<void> {
 export async function showMainWindow(): Promise<void> {
   if (!inTauri()) return;
   await invoke(COMMANDS.showMainWindow);
+}
+
+/** Quit Proctal (the only way to exit now that there is no tray icon). */
+export async function quitApp(): Promise<void> {
+  if (!inTauri()) return (await mock()).quitApp();
+  await invoke(COMMANDS.quitApp);
+}
+
+/** Overlay A-/A+ and the adjust keys: set the answer text size (clamped by Rust). */
+export async function setAnswerFont(px: number): Promise<void> {
+  if (!inTauri()) return (await mock()).setAnswerFont(px);
+  await invoke(COMMANDS.setAnswerFont, { px });
 }
 
 // ---- Audio ----

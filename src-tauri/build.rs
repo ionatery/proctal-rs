@@ -17,6 +17,8 @@ const COMMANDS: &[&str] = &[
     "set_editor_focus",
     "hide_overlay",
     "show_main_window",
+    "quit_app",
+    "set_answer_font",
     "list_devices",
     "list_documents",
     "import_document",

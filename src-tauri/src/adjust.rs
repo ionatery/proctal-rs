@@ -34,6 +34,8 @@ pub enum Cmd {
     Move(Dir, bool),
     Resize(Dir),
     Opacity(i8),
+    /// `[` / `]`: answer text size, one px per press.
+    AnswerFont(i8),
     Exit,
 }
 
@@ -56,6 +58,8 @@ pub const KEYS: &[(&str, Cmd)] = &[
     ("NumpadAdd", Cmd::Opacity(1)),
     ("Minus", Cmd::Opacity(-1)),
     ("NumpadSubtract", Cmd::Opacity(-1)),
+    ("BracketLeft", Cmd::AnswerFont(-1)),
+    ("BracketRight", Cmd::AnswerFont(1)),
     ("Enter", Cmd::Exit),
     ("Escape", Cmd::Exit),
 ];
@@ -88,7 +92,7 @@ pub fn apply_geometry(b: Rect, cmd: Cmd, scale: f64) -> Rect {
                 Dir::Down => r.h = grow(r.h, s, min_h),
             }
         }
-        Cmd::Opacity(_) | Cmd::Exit => {}
+        Cmd::Opacity(_) | Cmd::AnswerFont(_) | Cmd::Exit => {}
     }
     r
 }
@@ -97,6 +101,15 @@ pub fn apply_geometry(b: Rect, cmd: Cmd, scale: f64) -> Rect {
 pub fn step_opacity(current: f32, steps: i8) -> f32 {
     let v = (current + f32::from(steps) * OPACITY_STEP).clamp(OPACITY_MIN, 1.0);
     (v * 100.0).round() / 100.0
+}
+
+/// Next answer text size after `steps` presses of `[` / `]`, within the supported range.
+pub fn step_answer_font(current: u8, steps: i8) -> u8 {
+    let v = i16::from(current) + i16::from(steps);
+    v.clamp(
+        i16::from(proctal_core::store::FONT_PX_MIN),
+        i16::from(proctal_core::store::FONT_PX_MAX),
+    ) as u8
 }
 
 struct Session {
@@ -205,6 +218,11 @@ fn run(app: &AppHandle, cmd: Cmd) {
             let next = step_opacity(state.prefs_snapshot().overlay_opacity, steps);
             shell::set_overlay_opacity(app, next, true);
         }
+        Cmd::AnswerFont(steps) => {
+            let state = app.state::<Arc<AppState>>().inner().clone();
+            let next = step_answer_font(state.prefs_snapshot().answer_font_px, steps);
+            shell::set_answer_font(app, next);
+        }
         Cmd::Move(..) | Cmd::Resize(..) => {
             shell::transform_overlay(app, |b, scale| apply_geometry(b, cmd, scale))
         }
@@ -259,6 +277,20 @@ mod tests {
         assert_eq!(step_opacity(0.96, 1), 1.0);
         assert_eq!(step_opacity(0.5, -1), 0.45);
         assert_eq!(step_opacity(0.36, -1), 0.35);
+    }
+
+    #[test]
+    fn answer_font_steps_by_one_within_bounds() {
+        assert_eq!(step_answer_font(17, 1), 18);
+        assert_eq!(step_answer_font(17, -1), 16);
+        assert_eq!(step_answer_font(24, 1), 24);
+        assert_eq!(step_answer_font(13, -1), 13);
+    }
+
+    #[test]
+    fn bracket_keys_adjust_the_answer_size() {
+        assert!(KEYS.contains(&("BracketLeft", Cmd::AnswerFont(-1))));
+        assert!(KEYS.contains(&("BracketRight", Cmd::AnswerFont(1))));
     }
 
     #[test]

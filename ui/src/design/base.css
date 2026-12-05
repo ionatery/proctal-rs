@@ -33,8 +33,11 @@ body[data-surface='main'] {
   background: var(--window-bg);
 }
 
+/* Interface scale (prefs.ui_scale_pct): `zoom` scales everything together; the height is divided
+   back so the zoomed box still fills the window. --ui-scale is set by design/appearance.ts. */
 #app {
-  height: 100%;
+  zoom: var(--ui-scale, 1);
+  height: calc(100vh / var(--ui-scale, 1));
 }
 
 button,
@@ -80,7 +83,7 @@ button {
 .scroll::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 24%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
 .scroll::-webkit-scrollbar-track { background: transparent; }
 
-/* Same-document view transitions (sidebar pages, tray morph). Fast cross-fade; off under reduced motion. */
+/* Same-document view transitions (sidebar pages, More-menu morph). Fast cross-fade; off under reduced motion. */
 ::view-transition-group(*) { animation-duration: var(--dur-2); animation-timing-function: var(--ease); }
 
 /* Numbers that change (timers, scores, levels) must not jiggle. */

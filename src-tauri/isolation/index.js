@@ -19,6 +19,8 @@
     'set_editor_focus',
     'hide_overlay',
     'show_main_window',
+    'quit_app',
+    'set_answer_font',
     'list_devices',
     'list_documents',
     'import_document',
@@ -103,6 +105,7 @@
       need(typeof a.value === 'number' && a.value >= 0.35 && a.value <= 1, 'bad opacity');
       need(typeof a.save === 'boolean', 'bad save flag');
     },
+    set_answer_font: (a) => need(Number.isInteger(a.px) && a.px >= 13 && a.px <= 24, 'bad font size'),
     show_context_menu: (a) => need(typeof a.hasSelection === 'boolean', 'bad selection flag'),
     get_image_bytes: (a) => need(isStr(a.id, 64) && UUID.test(a.id), 'bad image id'),
     reorder_images: (a) => need(Array.isArray(a.ids) && a.ids.length <= 64 && a.ids.every((x) => isStr(x, 64) && UUID.test(x)), 'bad image ids'),

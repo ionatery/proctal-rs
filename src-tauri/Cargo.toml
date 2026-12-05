@@ -20,7 +20,7 @@ tauri-build = { version = "2.8.0", features = ["isolation"] }
 [dependencies]
 proctal-core.workspace = true
 proctal-platform.workspace = true
-tauri = { version = "=2.13.0", features = ["isolation", "tray-icon", "macos-private-api"] }
+tauri = { version = "=2.13.0", features = ["isolation", "macos-private-api"] }
 tauri-plugin-global-shortcut = "2.4.1"
 tauri-plugin-single-instance = "2.5.5"
 tauri-plugin-opener = "2.7.3"
