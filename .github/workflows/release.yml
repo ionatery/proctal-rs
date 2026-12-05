@@ -20,8 +20,8 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            bundles: app
-            asset: Proctal-macos-arm64.zip
+            bundles: dmg
+            asset: Proctal-macos-arm64.dmg
           - os: windows-latest
             bundles: nsis
             asset: Proctal-windows-x64-setup.exe
@@ -46,13 +46,10 @@ jobs:
         shell: bash
         run: >
           npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }}
-          --config '{"bundle":{"createUpdaterArtifacts":false}}'
-      - name: Package (macOS, ad-hoc signed)
+          --config '{"bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"-","hardenedRuntime":false}}}'
+      - name: Package (macOS)
         if: runner.os == 'macOS'
-        run: |
-          APP=target/release/bundle/macos/Proctal.app
-          codesign --force --deep -s - --entitlements src-tauri/Entitlements.plist "$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "${{ matrix.asset }}"
+        run: cp target/release/bundle/dmg/*.dmg "${{ matrix.asset }}"
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -78,4 +75,4 @@ jobs:
         run: >
           gh release create "${{ github.ref_name }}" dist/* --repo "${{ github.repository }}"
           --draft --prerelease --title "Proctal ${{ github.ref_name }}"
-          --notes "Unsigned test builds. macOS: unzip, run xattr -dr com.apple.quarantine Proctal.app, then open. Windows: SmartScreen will warn because the installer is unsigned."
+          --notes "Unsigned test builds. macOS: open the .dmg, drag Proctal to Applications, run xattr -dr com.apple.quarantine /Applications/Proctal.app, then open it. Windows: SmartScreen will warn because the installer is unsigned."

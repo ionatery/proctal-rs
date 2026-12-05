@@ -62,7 +62,7 @@ jobs:
         working-directory: ui
 
   mac-app:
-    name: Build macOS app (arm64, ad-hoc signed test build)
+    name: Build macOS (arm64 .dmg, ad-hoc signed)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -92,33 +92,19 @@ jobs:
       - name: Platform tests
         run: cargo test -p proctal-platform
 
-      # Test build for people without Rust/Node: arm64 .app only (macos-latest is Apple silicon;
-      # universal would double the build and pull in x86_64 cidre/cpal for no test benefit).
-      # createUpdaterArtifacts is switched off because no updater signing key exists here.
-      - name: Tauri build (.app only)
+      # One ad-hoc signed .dmg (Apple silicon). Tauri signs the .app with the entitlements
+      # before packing it, so no separate sign/zip steps. Hardened runtime is off for the
+      # ad-hoc identity: it only matters for notarization and can trip library validation.
+      - name: Tauri build (.dmg)
         run: >
-          npx --yes @tauri-apps/cli@2 build --bundles app
-          --config '{"bundle":{"createUpdaterArtifacts":false}}'
-
-      # Ad-hoc signature with the entitlements (mic input). `--options runtime` (hardened
-      # runtime) is deliberately omitted: it only matters for notarization, and with an ad-hoc
-      # identity (no Team ID) it turns on library validation and can make dyld reject
-      # otherwise-fine code, while adding nothing for a locally trusted test build.
-      # The mic still prompts via TCC because NSMicrophoneUsageDescription is in Info.plist.
-      - name: Ad-hoc sign
-        run: |
-          codesign --force --deep -s - --entitlements src-tauri/Entitlements.plist target/release/bundle/macos/Proctal.app
-          codesign --verify --deep --strict -vv target/release/bundle/macos/Proctal.app
-          codesign -d --entitlements - target/release/bundle/macos/Proctal.app
-
-      - name: Zip app
-        run: ditto -c -k --sequesterRsrc --keepParent target/release/bundle/macos/Proctal.app Proctal-macos.zip
+          npx --yes @tauri-apps/cli@2 build --bundles dmg
+          --config '{"bundle":{"createUpdaterArtifacts":false,"macOS":{"signingIdentity":"-","hardenedRuntime":false}}}'
 
       - uses: actions/upload-artifact@v4
         with:
-          # GitHub wraps this in one more zip when downloaded; see scripts/mac-try.md.
-          name: Proctal-macos.zip
-          path: Proctal-macos.zip
+          # GitHub zips artifacts on download; tagged releases attach the bare .dmg.
+          name: Proctal-macos-dmg
+          path: target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   windows:
