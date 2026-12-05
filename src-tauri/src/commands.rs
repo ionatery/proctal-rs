@@ -73,7 +73,8 @@ pub fn set_prefs(app: AppHandle, state: S<'_>, prefs: AppPreferences) -> Res<()>
             return Err(e);
         }
     }
-    state.save_prefs(prefs).map_err(msg)?;
+    let saved = state.save_prefs(prefs).map_err(msg)?;
+    shell::notify_prefs(&app, &saved);
     Ok(())
 }
 
@@ -343,6 +344,18 @@ pub fn hide_overlay(app: AppHandle) {
 #[tauri::command]
 pub fn show_main_window(app: AppHandle) {
     shell::show_main(&app);
+}
+
+/// Quits the app: cancels the engine (audio, transcription, answers) first, then exits.
+#[tauri::command]
+pub fn quit_app(app: AppHandle, state: S<'_>) {
+    shell::quit(&app, &state);
+}
+
+/// Answer text size from the overlay's A-/A+ (clamped, saved, pushed to both windows).
+#[tauri::command(async)]
+pub fn set_answer_font(app: AppHandle, px: u8) {
+    shell::set_answer_font(&app, px);
 }
 
 // ---- Audio ----

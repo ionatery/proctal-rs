@@ -8,6 +8,7 @@ import type { EngineEvent } from '../bindings/EngineEvent';
 import type { Levels } from '../bindings/Levels';
 import type { SessionPhase } from '../bindings/SessionPhase';
 import type { UserAction } from '../bindings/UserAction';
+import { announceTextPrefs, clampAnswerPx, clampCaptionPx, clampScalePct } from '../design/appearance';
 import { addHistory as pushHistory } from './data';
 import { chunk, MOCK_ANSWER, MOCK_SUGGESTIONS, MOCK_CAPTIONS, MOCK_FEEDBACK, MOCK_PRACTICE_ANSWER, MOCK_PRACTICE_QUESTIONS, MOCK_QUESTION } from './script';
 
@@ -257,6 +258,8 @@ let prefs: AppPreferences = {
   output_device: null,
   input_device: null,
   answer_font_px: 17,
+  caption_font_px: 13,
+  ui_scale_pct: 100,
   save_history: true,
   auto_answer: false,
   show_captions: true,
@@ -274,6 +277,17 @@ export async function getPrefs(): Promise<AppPreferences> {
 }
 export async function setPrefs(p: AppPreferences): Promise<void> {
   prefs = structuredClone(p);
+  prefs.answer_font_px = clampAnswerPx(prefs.answer_font_px);
+  prefs.caption_font_px = clampCaptionPx(prefs.caption_font_px);
+  prefs.ui_scale_pct = clampScalePct(prefs.ui_scale_pct);
+  announceTextPrefs(prefs);
+}
+export async function setAnswerFont(px: number): Promise<void> {
+  prefs = { ...prefs, answer_font_px: clampAnswerPx(px) };
+  announceTextPrefs(prefs);
+}
+export async function quitApp(): Promise<void> {
+  console.info('[mock] quit_app');
 }
 export async function openLink(url: string): Promise<void> {
   console.info('[mock] open_link', url);

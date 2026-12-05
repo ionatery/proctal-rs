@@ -16,6 +16,7 @@ export const ICONS = {
   hide: 'M6 9l6 6 6-6',
   stop: 'M7 7h10v10H7z',
   overlay: 'M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM9 20h6M12 16v4',
+  power: 'M12 3v8M7.5 6.5a7 7 0 1 0 9 0',
   listen: 'M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2',
 } as const;
 

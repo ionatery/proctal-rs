@@ -34,7 +34,15 @@ language: string, reasoning: Reasoning, response_structure: ResponseStructure, c
 /**
  * 13..=24.
  */
-answer_font_px: number, save_history: boolean, auto_answer: boolean, show_captions: boolean, 
+answer_font_px: number, 
+/**
+ * Caption rail text size, 11..=18.
+ */
+caption_font_px: number, 
+/**
+ * Whole-interface scale in percent, 90..=130 (both windows).
+ */
+ui_scale_pct: number, save_history: boolean, auto_answer: boolean, show_captions: boolean, 
 /**
  * Overlay opacity 0.35..=1.0, applied to the overlay content (not the native glass).
  */

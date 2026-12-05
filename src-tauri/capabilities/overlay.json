@@ -17,6 +17,8 @@
     "allow-set-editor-focus",
     "allow-hide-overlay",
     "allow-show-main-window",
+    "allow-quit-app",
+    "allow-set-answer-font",
     "allow-set-overlay-opacity",
     "allow-show-context-menu",
     "allow-get-image-bytes",

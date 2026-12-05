@@ -48,7 +48,7 @@
   <p class="status" style="margin:0">
     Drag the top bar to move the overlay and drag an edge to resize it; Proctal remembers where you left it.
     {#if adjust}
-      To fine-tune without the mouse, press <kbd>{formatAccelerator(adjust, mac)}</kbd>, then use the arrow keys to move, Shift and the arrows to resize, and + or - for opacity.
+      To fine-tune without the mouse, press <kbd>{formatAccelerator(adjust, mac)}</kbd>, then use the arrow keys to move, Shift and the arrows to resize, + or - for opacity, and [ or ] for the answer text size.
       Enter or Escape finishes (it also ends by itself after 10 seconds).
     {:else}
       Set an “Adjust overlay” shortcut in Shortcuts to fine-tune with the keyboard.

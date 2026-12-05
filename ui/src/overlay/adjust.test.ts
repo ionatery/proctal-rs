@@ -29,7 +29,7 @@ it('shows the adjust-mode hint with its keys while Rust says the mode is active'
   window.dispatchEvent(new CustomEvent('proctal:adjust', { detail: { active: true } }));
   await expect.poll(() => target.querySelector('.adjust-hint')?.textContent, { timeout: 2000 }).toContain('Adjust overlay');
   const hint = target.querySelector('.adjust-hint')!.textContent!;
-  for (const k of ['move', 'nudge', 'resize', 'opacity', 'Enter', 'Esc']) expect(hint).toContain(k);
+  for (const k of ['move', 'nudge', 'resize', 'opacity', 'text size', '[', ']', 'Enter', 'Esc']) expect(hint).toContain(k);
   expect(target.querySelector('main.overlay.adjusting')).not.toBeNull();
   window.dispatchEvent(new CustomEvent('proctal:adjust', { detail: { active: false } }));
   await expect.poll(() => target.querySelector('.adjust-hint'), { timeout: 2000 }).toBeNull();
@@ -40,7 +40,43 @@ it('applies opacity events to the overlay content only', async () => {
   const { target, app } = await open();
   window.dispatchEvent(new CustomEvent('proctal:opacity', { detail: 0.6 }));
   await expect.poll(() => target.querySelector<HTMLElement>('main.overlay')?.style.getPropertyValue('--overlay-opacity')).toBe('0.6');
-  const slider = target.querySelector<HTMLInputElement>('.tray input[type="range"]')!;
+  const slider = target.querySelector<HTMLInputElement>('.more-menu input[type="range"]')!;
   expect(slider.value).toBe('60');
+  unmount(app);
+});
+
+it('applies answer and caption sizes live from prefs events and clamps the scale', async () => {
+  const { target, app } = await open();
+  const main = () => target.querySelector<HTMLElement>('main.overlay')!;
+  window.dispatchEvent(new CustomEvent('proctal:prefs', { detail: { answer_font_px: 22, caption_font_px: 16, ui_scale_pct: 120 } }));
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('22px');
+  expect(main().style.getPropertyValue('--caption-px')).toBe('16px');
+  expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.2');
+  // Out-of-range values (a stale or hostile event) are clamped, never applied raw.
+  window.dispatchEvent(new CustomEvent('proctal:prefs', { detail: { answer_font_px: 99, caption_font_px: 2, ui_scale_pct: 500 } }));
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('24px');
+  expect(main().style.getPropertyValue('--caption-px')).toBe('11px');
+  expect(document.documentElement.style.getPropertyValue('--ui-scale')).toBe('1.3');
+  window.dispatchEvent(new CustomEvent('proctal:prefs', { detail: { answer_font_px: 17, caption_font_px: 13, ui_scale_pct: 100 } }));
+  unmount(app);
+});
+
+it('A- / A+ in the More menu step the answer size and show it', async () => {
+  const { target, app } = await open();
+  const main = () => target.querySelector<HTMLElement>('main.overlay')!;
+  const btn = (label: string) => target.querySelector<HTMLButtonElement>(`.more-menu button[aria-label="${label}"]`)!;
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('17px');
+  btn('Larger answer text').click();
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('18px');
+  expect(target.querySelector('.more-menu .textsize')?.textContent).toContain('18 px');
+  btn('Smaller answer text').click();
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('17px');
+  btn('Smaller answer text').click();
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('16px');
+  btn('Larger answer text').click(); // back to 17 for later tests (the mock keeps prefs)
+  await expect.poll(() => main().style.getPropertyValue('--answer-px')).toBe('17px');
+  const items = [...target.querySelectorAll('.more-menu .item')].map((b) => b.textContent?.trim());
+  expect(items).toContain('Open Proctal');
+  expect(items).toContain('Quit Proctal');
   unmount(app);
 });

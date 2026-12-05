@@ -16,7 +16,10 @@ use crate::ProctalError;
 
 pub use documents::DocumentsStore;
 pub use history::HistoryStore;
-pub use prefs::{normalise_prefs, sanitize_prefs, PrefsStore, FONT_PX_MAX, FONT_PX_MIN};
+pub use prefs::{
+    normalise_prefs, sanitize_prefs, PrefsStore, CAPTION_PX_MAX, CAPTION_PX_MIN, FONT_PX_MAX,
+    FONT_PX_MIN, UI_SCALE_MAX, UI_SCALE_MIN,
+};
 
 pub(crate) fn storage_err(context: &str, e: impl std::fmt::Display) -> ProctalError {
     ProctalError::Storage(format!("{context}: {e}"))

@@ -17,6 +17,7 @@
     "allow-test-connection",
     "allow-open-link",
     "allow-add-image",
+    "allow-quit-app",
     "allow-list-devices",
     "allow-list-documents",
     "allow-import-document",

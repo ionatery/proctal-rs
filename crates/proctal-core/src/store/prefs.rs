@@ -7,10 +7,16 @@ use crate::{AppPreferences, ProctalError, Result, PREFS_SCHEMA_VERSION};
 
 pub const FONT_PX_MIN: u8 = 13;
 pub const FONT_PX_MAX: u8 = 24;
+pub const CAPTION_PX_MIN: u8 = 11;
+pub const CAPTION_PX_MAX: u8 = 18;
+pub const UI_SCALE_MIN: u8 = 90;
+pub const UI_SCALE_MAX: u8 = 130;
 
 /// Clamps values to their supported range and stamps the current schema version.
 pub fn normalise_prefs(mut p: AppPreferences) -> AppPreferences {
     p.answer_font_px = p.answer_font_px.clamp(FONT_PX_MIN, FONT_PX_MAX);
+    p.caption_font_px = p.caption_font_px.clamp(CAPTION_PX_MIN, CAPTION_PX_MAX);
+    p.ui_scale_pct = p.ui_scale_pct.clamp(UI_SCALE_MIN, UI_SCALE_MAX);
     p.schema_version = PREFS_SCHEMA_VERSION;
     p
 }
@@ -148,6 +154,26 @@ mod tests {
             sanitize_prefs(AppPreferences::default()).is_ok(),
             "blank endpoints are allowed"
         );
+    }
+
+    #[test]
+    fn caption_size_and_scale_are_clamped() {
+        let low = AppPreferences {
+            caption_font_px: 2,
+            ui_scale_pct: 10,
+            ..AppPreferences::default()
+        };
+        let low = sanitize_prefs(low).unwrap();
+        assert_eq!((low.caption_font_px, low.ui_scale_pct), (11, 90));
+        let high = AppPreferences {
+            caption_font_px: 200,
+            ui_scale_pct: 250,
+            ..AppPreferences::default()
+        };
+        let high = normalise_prefs(high);
+        assert_eq!((high.caption_font_px, high.ui_scale_pct), (18, 130));
+        let ok = AppPreferences::default();
+        assert_eq!((ok.caption_font_px, ok.ui_scale_pct), (13, 100));
     }
 
     #[test]

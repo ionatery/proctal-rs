@@ -8,7 +8,12 @@
   border-inline-end: var(--hair) solid var(--hairline);
   padding: 0 var(--s2) var(--s3);
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
 }
+/* Quit sits at the bottom now that there is no tray icon. */
+.sidebar > * { flex: none; }
+.sidebar-foot { margin-top: auto; padding-top: var(--s2); border-top: var(--hair) solid var(--hairline); }
 .sidebar ul { list-style: none; margin: 0; padding: 0 0 var(--s2); display: grid; gap: 1px; }
 .sidebar ul + ul { border-top: var(--hair) solid var(--hairline); padding-top: var(--s2); }
 /* One pill slides between items (transform only). */

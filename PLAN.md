@@ -17,7 +17,7 @@ Proctal is a **mock-interview practice app** for macOS first and Windows second,
   - résumé and JD context;
   - image attachments (paste or drop first; screen capture optional);
   - a floating overlay that doesn't steal focus;
-  - a menu-bar/tray icon;
+  - ~~a menu-bar/tray icon~~ (removed, 2026-12-05 decision: Open/Quit live in the overlay More menu and the main window);
   - at most five global shortcuts;
   - local history;
   - custom answer instructions.
@@ -27,7 +27,7 @@ Proctal is a **mock-interview practice app** for macOS first and Windows second,
   - process-name masking;
   - any feature whose purpose is concealment during a real interview.
 
-  The overlay is visible to screen capture. (Running as a menu-bar app, section 2, is a normal macOS app style and is not used for concealment.)
+  The overlay is visible to screen capture. (Proctal is a regular Dock app on macOS, section 2; nothing is hidden from the user.)
 - **v1 non-goals:** hosted backend and licensing (only the provider seam is built); Mac App Store; local speech models; Linux.
 
 ## 2. Stack decisions (final for v1)
@@ -35,7 +35,7 @@ Proctal is a **mock-interview practice app** for macOS first and Windows second,
 | Layer | Choice | Why / evidence |
 | --- | --- | --- |
 | Shell | **Tauri 2** (latest 2.x, likely 2.12; pin exact). Not v3 alpha. | Small bundles (about 1–10 MB installers); one codebase |
-| App style (mac) | Menu-bar app (`LSUIElement`, Accessory activation policy). Switch to the Regular policy while the main window is open so it gets a Dock icon and a ⌘-Tab entry, then back to Accessory when it closes. | tauri-nspanel's documented setup for reliable non-activating panels; the standard pattern for this app category |
+| App style (mac) | ~~Menu-bar app (`LSUIElement`, Accessory policy)~~ Removed per the 2026-12-05 decision: a regular Dock app (no `LSUIElement`, no policy switching); a Dock click (`RunEvent::Reopen`) shows the main window; the overlay stays a non-activating panel. | tauri-nspanel's documented setup for reliable non-activating panels; the standard pattern for this app category |
 | Overlay (mac) | **tauri-nspanel** v2.1.x (crates.io since September 2026): `nonactivating_panel` added with `add_style_mask`, never by replacing the mask. Floating level; collection behaviour `can_join_all_spaces \| full_screen_auxiliary \| ignores_cycle`; created once, hidden; shown and hidden on the main thread; `set_focus` never called. `canBecomeKey` is toggled true only while the small question editor is focused (Spotlight pattern). | Research risk #1: PR #139 reports activation leaks on macOS 27 betas because of the `object_setClass` conversion. Proven in M0.5. |
 | Overlay (win) | `focusable(false)` (maps to `WS_EX_NOACTIVATE`), plus a subclass that returns `MA_NOACTIVATE` on `WM_MOUSEACTIVATE` and shows with `SW_SHOWNOACTIVATE`. The focusable flag is toggled around the question editor. | WebView2 clicks and `SW_SHOW` otherwise activate the window. Don't hand-set styles, because tao's style diff overwrites them. |
 | Glass | Overlay: **window-vibrancy 0.8.x** `apply_vibrancy` (public NSVisualEffectView, `HudWindow`/`Popover` material) on mac, Mica/Acrylic on Windows. CSS glass on top: blur ≤ 20 px, saturate, a highlight border, at most 2–4 glass surfaces. Main window: **solid** system background, with vibrancy only in the sidebar. Real Liquid Glass (`tauri-plugin-liquid-glass` 0.1.x or window-vibrancy's macOS 26 API) is an **M6 experiment behind a feature flag**, because it uses private APIs and is pre-1.0. | Reported: `transparent: true` on macOS forces continuous recomposite, at about 8× GPU power. M0.5 measures idle power on the overlay. If it's bad, the overlay becomes solid with vibrancy only when visible. |
@@ -78,7 +78,7 @@ Proctal is a **mock-interview practice app** for macOS first and Windows second,
                                            │
   src-tauri/ (thin adapter) ───────────────┴───────────────────────────────────────────────────────
      commands.rs  → forwards to Engine;  windows.rs (overlay panel, main window, activation policy)
-     tray.rs, hotkeys.rs, security.rs (on_navigation allow-list, new-window deny, link opener)
+     hotkeys.rs, security.rs (on_navigation allow-list, new-window deny, link opener)
                                            │ Engine API (async, Send)
   crates/proctal-core (pure Rust, NO tauri, compiles and tests on Linux CI) ───────────────────────
      engine/  session state machine actor: Idle → Connecting → Listening → Answering;
@@ -155,7 +155,7 @@ pub struct Engine; impl Engine {
 | Radii | Panel 22, group 14, control 8, pills for overlay buttons |
 | Spacing | 4 / 8 / 12 / 16 / 24 / 32 |
 | Glass recipe | `background: color-mix(in srgb, Canvas 55%, transparent)`, `-webkit-backdrop-filter` + `backdrop-filter: blur(18px) saturate(160%)`, a 1 px inner highlight `rgba(255,255,255,.18)`, with a solid-card default and glass layered under `@supports`. No SVG refraction (WebKit bug 245510). |
-| Motion | Three moments only: the toolbar morphing into the More tray; the level-dot pulse; feedback items revealing after scoring. All are off under `prefers-reduced-motion`. |
+| Motion | Three moments only: the toolbar morphing into the More menu; the level-dot pulse; feedback items revealing after scoring. All are off under `prefers-reduced-motion`. |
 
 **Native-feel checklist.** These are the web-app tells to remove:
 - `cursor: default` on chrome;
@@ -174,7 +174,7 @@ pub struct Engine; impl Engine {
 2. **Main window.** Sidebar entries: Home, Context, Practice, Answers, Audio, Connection, Shortcuts, History.
 3. **Practice session.** Question, a "your turn" ring with a timer, live captions of your answer, then feedback (rubric scores, What worked, Improve, model answer).
 4. **Onboarding.** Connect; add context; permissions with live checks (the mic level moves, the system tap isn't silent).
-5. **Tray/menu-bar menu.**
+5. ~~Tray/menu-bar menu.~~ Removed per the 2026-12-05 decision; its actions are in the overlay More menu (Open Proctal, Quit Proctal) and the main window sidebar (Quit Proctal).
 
 **Copy.** Sentence case. Actions are named by what they do. Errors say what happened and how to fix it.
 
@@ -359,6 +359,7 @@ Return ≤300 words: files written, improvements made (why), contract deviations
 | 2026-12-04 | Transcription can use its own connection: `transcribe_shared` (default true), `transcribe_provider`, `transcribe_endpoint`, key account `transcribe-api-key` | user → O | accepted |
 | 2026-12-04 | Verification and wiring go to Sonnet/Haiku agents; Opus only edits contracts and reviews reports | user | accepted |
 | 2026-12-04 | Feature wave (user request): overlay opacity, keyboard "adjust overlay" mode (one global shortcut; arrow keys registered only while active, so the 5-shortcut rule holds), persisted overlay bounds, follow-up questions (`FollowUp`, `Suggestions`, practice follow-ups), spoken-maths → LaTeX, image handling polish | user → O | accepted |
+| 2026-12-05 | No tray/menu-bar icon (user). Its actions move into the overlay More menu and main window; macOS becomes a regular Dock app (no LSUIElement). Text size configurable: answer (13–24), captions (11–18), interface scale (90–130%) | user → O | accepted |
 | 2026-12-04 | One shared IPv4-first resolver (hickory-resolver, `Ipv4thenIpv6`, fallback `lookup_host` sorted) for reqwest and the realtime WS: AAAA lookups stalled ~8 s on the dev PC; tests went ~9.8 s → ~1.3–2.4 s | A1 → O | accepted |
 | 2026-12-04 | M1 merged: realtime GA transcription (local gate, server VAD off, 25 min rotation), engine + practice + stores + import, all UI pages on mocks. Contract adds: `StartPractice.mix`, `NothingToAnswer`, `NoAnswerCaptured`, `EngineEvent::Reconnecting`. `Partial.text` = full text so far | A1a/A1b/A4 → O | accepted |
 

@@ -12,7 +12,6 @@ mod logging;
 mod security;
 mod shell;
 mod state;
-mod tray;
 
 use std::sync::Arc;
 
@@ -48,6 +47,8 @@ pub fn run() {
             commands::set_editor_focus,
             commands::hide_overlay,
             commands::show_main_window,
+            commands::quit_app,
+            commands::set_answer_font,
             commands::list_devices,
             commands::list_documents,
             commands::import_document,
@@ -74,24 +75,34 @@ pub fn run() {
             let state = Arc::new(state);
             app.manage(state.clone());
 
-            // Menu-bar app by default (also LSUIElement); show_main switches to Regular.
-            #[cfg(target_os = "macos")]
-            shell::mac_init_policy(app.handle());
-
             shell::create_all(app.handle(), state.reduce_transparency())?;
             shell::restore_overlay_bounds(app.handle(), state.prefs_snapshot().overlay_bounds);
             if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
                 tracing::warn!(error = %e, "hotkeys not fully registered");
             }
-            tray::create(app.handle())?;
 
             shell::show_main(app.handle());
             shell::show_overlay(app.handle());
             Ok(())
         });
 
-    if let Err(e) = builder.run(tauri::generate_context!()) {
-        tracing::error!(error = %e, "tauri run failed");
-        eprintln!("error while running Proctal: {e}");
-    }
+    let app = match builder.build(tauri::generate_context!()) {
+        Ok(app) => app,
+        Err(e) => {
+            tracing::error!(error = %e, "tauri build failed");
+            eprintln!("error while running Proctal: {e}");
+            return;
+        }
+    };
+    app.run(|app, event| {
+        // macOS: a Dock click reopens the app; with no tray, this is how the main window
+        // comes back after it was closed. VERIFY: fires for a Dock click while only the
+        // overlay panel is visible.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = event {
+            shell::show_main(app);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, event);
+    });
 }

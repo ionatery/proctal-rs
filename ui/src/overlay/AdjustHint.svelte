@@ -9,6 +9,7 @@
   <span><kbd>Alt</kbd>+<kbd>←↑↓→</kbd> nudge</span>
   <span><kbd>Shift</kbd>+<kbd>←↑↓→</kbd> resize</span>
   <span><kbd>+</kbd> <kbd>-</kbd> opacity</span>
+  <span><kbd>[</kbd> <kbd>]</kbd> text size</span>
   <span><kbd>Enter</kbd> or <kbd>Esc</kbd> done</span>
 </div>
 

@@ -223,6 +223,10 @@ pub struct AppPreferences {
     pub input_device: Option<String>,
     /// 13..=24.
     pub answer_font_px: u8,
+    /// Caption rail text size, 11..=18.
+    pub caption_font_px: u8,
+    /// Whole-interface scale in percent, 90..=130 (both windows).
+    pub ui_scale_pct: u8,
     pub save_history: bool,
     pub auto_answer: bool,
     pub show_captions: bool,
@@ -260,6 +264,8 @@ impl Default for AppPreferences {
             output_device: None,
             input_device: None,
             answer_font_px: 17,
+            caption_font_px: 13,
+            ui_scale_pct: 100,
             save_history: false,
             auto_answer: false,
             show_captions: true,
