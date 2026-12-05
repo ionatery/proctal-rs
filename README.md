@@ -1,21 +1,33 @@
 # Proctal
 
-Proctal is a desktop practice app. It listens to a mock interview or a practice
-conversation (microphone, or system audio where the OS allows it), transcribes
-both sides, and offers suggested answers and feedback in a small overlay that
-stays out of the way of your work. It is built with Rust, Tauri 2 and a Svelte 5
-frontend.
+Proctal is a lightweight desktop app for **practising job interviews**. An AI
+interviewer asks questions grounded in your résumé and the job description, you
+answer out loud, and Proctal scores the answer against a rubric, says what worked
+and what to improve, and shows a model answer. Supporting tools: live captions of
+the conversation, streamed Markdown answers with code highlighting and maths,
+image questions, follow-up suggestions and a floating overlay that doesn't take
+focus from your work.
 
-Status: early development (v0.1.0). Not yet released.
+Built with Rust, Tauri 2 and Svelte 5. Windows and macOS (14.2+) from one codebase.
+Bring your own Azure OpenAI or OpenAI key; keys stay in the OS keychain and all
+network calls are made from Rust.
+
+Status: early development (v0.1.0). Windows is tested end to end; the macOS build
+has not been verified on hardware yet ([scripts/mac-try.md](scripts/mac-try.md)).
 
 ## Repository layout
 
-- `crates/proctal-core`: domain logic, tested without any UI. Owns the Rust tests.
-- `crates/proctal-platform`: OS-specific audio, overlay and keyring code.
-- `src-tauri/`: the Tauri app shell, Tauri config, macOS `Info.plist` and entitlements, and icons.
-- `ui/`: the Svelte 5 + TypeScript + Vite frontend (`ui/dist` is the build output).
-- `scripts/`: helper scripts, such as the placeholder icon generator.
-- `.github/workflows/ci.yml`: CI for Linux (core and UI), macOS and Windows builds.
+- `crates/proctal-core`: session engine, providers (Responses API, realtime
+  transcription), prompts, practice scoring, stores and importers. No Tauri;
+  tested on Linux CI.
+- `crates/proctal-platform`: per-OS audio capture, keychain, screen capture and
+  permissions (`windows/`, `macos/`, shared `common/`).
+- `src-tauri/`: the Tauri shell (commands, windows and overlay, hotkeys, security),
+  config, macOS `Info.plist` and entitlements, icons.
+- `ui/`: the Svelte 5 + TypeScript + Vite frontend.
+- `.github/workflows/`: `ci.yml` (tests and test builds on every push) and
+  `release.yml` (draft release with Windows and macOS builds on a `v*` tag).
+- `PLAN.md`: architecture, decisions and the decision log.
 
 ## Prerequisites
 
@@ -55,10 +67,9 @@ npx --yes @tauri-apps/cli@2 build
 Output goes to `target/release/bundle/` (`dmg` and `macos/*.app` on macOS,
 `nsis/*.exe` on Windows).
 
-Regenerate the placeholder icons after replacing the source image:
+The icons are placeholders. To replace them, regenerate from a 1024×1024 PNG:
 
 ```sh
-python -I scripts/make-placeholder-icon.py icon-source.png
 npx --yes @tauri-apps/cli@2 icon icon-source.png -o src-tauri/icons
 ```
 

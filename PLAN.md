@@ -1,8 +1,8 @@
 # Proctal on Rust + Tauri 2: build plan and agent architecture
 
-Owner: Opus (decisions). This is the alternative to `C:\Projects\proctal-mac\PLAN.md` (native Swift). The product scope is the same, and the review fixes made to that plan carry over. Every agent reads only the sections its brief names. Agents may improve and de-duplicate within their own files without asking (section 8.1). Research basis: two research passes on 2026-12-04, sources in section 13. Versions are pinned where research confirmed them; "verify" marks the ones it didn't.
+Owner: Opus (decisions). This is the alternative to a separate native Swift plan. The product scope is the same, and the review fixes made to that plan carry over. Every agent reads only the sections its brief names. Agents may improve and de-duplicate within their own files without asking (section 8.1). Research basis: two research passes on 2026-12-04, sources in section 13. Versions are pinned where research confirmed them; "verify" marks the ones it didn't.
 
-Reference behaviour: `C:\Projects\proctal` (C#/WPF), used for protocol and behaviour details only.
+Reference behaviour: the earlier C#/WPF version of Proctal, used for protocol and behaviour details only.
 
 ---
 
@@ -329,7 +329,7 @@ Return ≤300 words: files written, improvements made (why), contract deviations
 ## 12. Token budget rules
 
 - **Contracts first.** Agents read the contracts, not each other's code.
-- **Explicit reading lists.** Each brief names the reference files to read. Nobody explores `C:\Projects\proctal\work`, `.cache` or `dist`.
+- **Explicit reading lists.** Each brief names the reference files to read. Nobody explores the reference app's build output or caches.
 - **Disjoint file ownership.** No merge passes.
 - **Short reports.** Capped at 300 words. Opus reads reports, `REVIEW.md` and targeted greps only.
 - **Model routing.** Haiku for config, packaging and mechanical fixes; Sonnet for judgment; Opus for no feature code.
