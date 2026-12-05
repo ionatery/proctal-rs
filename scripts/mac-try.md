@@ -5,3 +5,5 @@
 3. Open it. It starts as a menu-bar app; use the menu-bar icon, and the Dock icon appears while the main window is open.
 4. Grant Microphone when asked, then in System Settings, Privacy & Security, enable Proctal under Screen Recording and under Audio Capture (system audio) and relaunch it.
 5. If a permission was refused or stale after an update, run `tccutil reset All com.proctal.app` and open the app again.
+
+Before testing, the code spots still to confirm on a Mac are marked `// VERIFY:` (search the repo for that text).

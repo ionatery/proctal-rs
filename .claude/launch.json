@@ -1,6 +1,0 @@
-{
-  "version": "0.0.1",
-  "configurations": [
-    { "name": "ui-mock", "runtimeExecutable": "npm", "runtimeArgs": ["--prefix", "ui", "run", "dev"], "port": 1420 }
-  ]
-}
