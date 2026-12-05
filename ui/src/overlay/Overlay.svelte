@@ -189,6 +189,8 @@
         aria-valuetext="{pct} percent"
         oninput={(e) => (opacity = Number(e.currentTarget.value) / 100)}
         onchange={() => setOverlayOpacity(opacity, true)}
+        onfocus={() => setEditorFocus(true)}
+        onblur={() => setEditorFocus(false)}
       />
       <span class="tnum">{pct}%</span>
     </label>

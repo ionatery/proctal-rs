@@ -476,7 +476,7 @@ mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE,
+        GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE,
         SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
     };
 
@@ -544,6 +544,12 @@ mod win {
             let new = if on { ex | bit } else { ex & !bit };
             if new != ex {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+            }
+            if !on {
+                // The click that opened the editor arrived while the window was still
+                // non-activating, so it did not activate. Take the foreground now (we just
+                // received real input, so Windows allows it); otherwise typing needs a 2nd click.
+                let _ = SetForegroundWindow(hwnd);
             }
         }
     }

@@ -272,7 +272,37 @@ pub fn show_context_menu(
     )
     .map_err(msg)?;
     let menu = Menu::with_items(&app, &[&copy, &all]).map_err(msg)?;
-    menu.popup(window.as_ref().window()).map_err(msg)
+    // The native menu activates the (non-activating) overlay; give the user's app focus back
+    // once it closes. Only the overlay does this: the main window is meant to keep focus.
+    #[cfg(windows)]
+    let prev = (label == shell::OVERLAY).then(prev_foreground).flatten();
+    let r = menu.popup(window.as_ref().window()).map_err(msg);
+    #[cfg(windows)]
+    if let Some(h) = prev {
+        // SAFETY: plain Win32 call on a handle we read a moment ago; failure is harmless.
+        unsafe {
+            let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(
+                windows::Win32::Foundation::HWND(h as *mut std::ffi::c_void),
+            );
+        }
+    }
+    r
+}
+
+/// The foreground window of another process, as a raw handle.
+#[cfg(windows)]
+fn prev_foreground() -> Option<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    // SAFETY: plain Win32 queries.
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.0.is_null() {
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        (pid != std::process::id()).then_some(h.0 as isize)
+    }
 }
 
 /// Handles a click on the menu above: runs the matching edit command in that window.
