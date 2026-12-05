@@ -320,6 +320,7 @@ pub fn show_main(app: &AppHandle) {
 pub fn show_overlay(app: &AppHandle) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
+        #[cfg_attr(not(windows), allow(unused_variables))]
         let Some(w) = app2.get_webview_window(OVERLAY) else {
             return;
         };
@@ -338,6 +339,7 @@ pub fn hide_overlay(app: &AppHandle) {
     adjust::exit(app);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
+        #[cfg_attr(not(windows), allow(unused_variables))]
         let Some(w) = app2.get_webview_window(OVERLAY) else {
             return;
         };
@@ -367,6 +369,7 @@ pub fn toggle_overlay(app: &AppHandle) {
 pub fn set_editor_focus(app: &AppHandle, focused: bool) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
+        #[cfg_attr(not(windows), allow(unused_variables))]
         let Some(w) = app2.get_webview_window(OVERLAY) else {
             return;
         };
@@ -402,7 +405,7 @@ mod mac {
 
     use tauri::{AppHandle, WebviewWindow};
     use tauri_nspanel::{
-        tauri_panel, CollectionBehavior, ManagerExt, Panel, PanelLevel, StyleMask, WebviewWindowExt,
+        tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
     };
 
     use super::OVERLAY;
@@ -422,7 +425,6 @@ mod mac {
 
     /// Converts the (hidden) overlay window into a non-activating panel. Main thread, once.
     pub fn make_overlay_panel(w: &WebviewWindow) {
-        // VERIFY: to_panel::<OverlayPanel>() signature/generics in tauri-nspanel 2.1.1.
         let panel = match w.to_panel::<OverlayPanel>() {
             Ok(p) => p,
             Err(e) => {
@@ -434,7 +436,6 @@ mod mac {
         if let Err(e) = panel.add_style_mask(StyleMask::empty().nonactivating_panel().value()) {
             tracing::warn!(error = %e, "could not add NonactivatingPanel");
         }
-        // VERIFY: PanelLevel::value() returns i64 in 2.1.1.
         panel.set_level(PanelLevel::Floating.value());
         panel.set_collection_behavior(
             CollectionBehavior::new()
