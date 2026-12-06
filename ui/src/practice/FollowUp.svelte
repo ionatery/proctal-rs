@@ -4,8 +4,9 @@
 
   /**
    * Suggested follow-up chips plus a compact "Ask a follow-up…" field. In the overlay the field
-   * is a button until clicked: typing needs the (normally non-activating) window to become
-   * focusable first, the same dance as the Ask editor. Chips never need focus.
+   * is a button until clicked. The overlay never takes focus on a click: typing there needs
+   * overlay focus mode (its shortcut), which focuses this field when it is open. Sending or
+   * Esc ends focus mode. Chips never need focus.
    */
   let { suggestions = [], overlay = false }: { suggestions?: string[]; overlay?: boolean } = $props();
 
@@ -14,7 +15,6 @@
   let input: HTMLInputElement | undefined = $state();
 
   async function open() {
-    if (overlay) await setEditorFocus(true);
     editing = true;
     await tick();
     input?.focus();
@@ -50,7 +50,6 @@
         maxlength="500"
         placeholder="Ask a follow-up…"
         aria-label="Follow-up question"
-        onfocus={() => overlay && setEditorFocus(true)}
         onblur={() => !text.trim() && close()}
         onkeydown={(e) => e.key === 'Escape' && close()}
       />

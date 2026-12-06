@@ -44,7 +44,7 @@ fn schema_version_of(text: &str) -> u64 {
 }
 
 /// Hotkey ids in `HotkeyMap` field order.
-const HOTKEY_IDS: [&str; 7] = [
+const HOTKEY_IDS: [&str; 8] = [
     "show_hide",
     "listen",
     "answer",
@@ -52,7 +52,12 @@ const HOTKEY_IDS: [&str; 7] = [
     "practice",
     "adjust_overlay",
     "navigate_overlay",
+    "focus_overlay",
 ];
+
+/// Shortcuts added after the first release. A file written before one existed gets its serde
+/// default, which is left unbound if the user already uses that key elsewhere.
+const LATER_HOTKEY_IDS: [&str; 2] = ["navigate_overlay", "focus_overlay"];
 
 fn hotkey_ref<'a>(h: &'a HotkeyMap, id: &str) -> &'a Option<String> {
     match id {
@@ -62,7 +67,8 @@ fn hotkey_ref<'a>(h: &'a HotkeyMap, id: &str) -> &'a Option<String> {
         "capture" => &h.capture,
         "practice" => &h.practice,
         "adjust_overlay" => &h.adjust_overlay,
-        _ => &h.navigate_overlay,
+        "navigate_overlay" => &h.navigate_overlay,
+        _ => &h.focus_overlay,
     }
 }
 
@@ -74,11 +80,13 @@ fn hotkey_mut<'a>(h: &'a mut HotkeyMap, id: &str) -> &'a mut Option<String> {
         "capture" => &mut h.capture,
         "practice" => &mut h.practice,
         "adjust_overlay" => &mut h.adjust_overlay,
-        _ => &mut h.navigate_overlay,
+        "navigate_overlay" => &mut h.navigate_overlay,
+        _ => &mut h.focus_overlay,
     }
 }
 
-/// The schema 1 default for a shortcut. `None` when there was none (`navigate_overlay`), or when
+/// The schema 1 default for a shortcut. `None` when there was none (`navigate_overlay`,
+/// `focus_overlay`), or when
 /// the schema 1 default was unbound (`practice`, which is matched by "unbound" instead).
 fn previous_default(id: &str) -> Option<&'static str> {
     match id {
@@ -102,7 +110,7 @@ fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
         let was_default = match id {
             // Unbound in schema 1 on both platforms; the new default binds it on macOS only.
             "practice" => current.is_none(),
-            "navigate_overlay" => false,
+            "navigate_overlay" | "focus_overlay" => false,
             // Schema 1 on macOS shipped F11 for capture, which macOS reserves for Show Desktop.
             "capture" if cfg!(target_os = "macos") && current.as_deref() == Some("F11") => true,
             _ => current.as_deref() == previous_default(id),
@@ -127,17 +135,33 @@ fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
             *hotkey_mut(h, id) = old;
         }
     }
-    // Schema 1 had no navigate shortcut, so it arrives as the serde default (F6). Leave it
-    // unbound rather than collide with a key the user already chose.
-    if let Some(nav) = h.navigate_overlay.clone() {
+}
+
+/// Unbinds a later-added shortcut that the file did not mention when its default is already
+/// used by another shortcut, so an upgrade never creates a duplicate.
+fn unbind_new_shortcuts_that_clash(h: &mut HotkeyMap, text: &str) {
+    let saved = serde_json::from_str::<serde_json::Value>(text).ok();
+    let in_file = |id: &str| {
+        saved
+            .as_ref()
+            .and_then(|v| v.get("hotkeys")?.get(id))
+            .is_some()
+    };
+    for id in LATER_HOTKEY_IDS {
+        if in_file(id) {
+            continue;
+        }
+        let Some(value) = hotkey_ref(h, id).clone() else {
+            continue;
+        };
         let clash = HOTKEY_IDS.iter().any(|other| {
-            *other != "navigate_overlay"
+            *other != id
                 && hotkey_ref(h, other)
                     .as_deref()
-                    .is_some_and(|v| v.eq_ignore_ascii_case(&nav))
+                    .is_some_and(|v| v.eq_ignore_ascii_case(&value))
         });
         if clash {
-            h.navigate_overlay = None;
+            *hotkey_mut(h, id) = None;
         }
     }
 }
@@ -174,6 +198,7 @@ impl PrefsStore {
                 if schema_version_of(&text) < 2 {
                     migrate_hotkeys_from_v1(&mut p.hotkeys);
                 }
+                unbind_new_shortcuts_that_clash(&mut p.hotkeys, &text);
                 Ok(normalise_prefs(p))
             }
             Err(_) => {
@@ -368,6 +393,18 @@ mod tests {
         let p = s.load().unwrap();
         assert_eq!(p.hotkeys.listen.as_deref(), Some("F6"));
         assert_eq!(p.hotkeys.navigate_overlay, None);
+    }
+
+    #[test]
+    fn schema_two_file_without_focus_shortcut_gets_f4_unless_taken() {
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"listen":"F9"}}"#);
+        assert_eq!(p.hotkeys.focus_overlay.as_deref(), Some("F4"));
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"answer":"F4"}}"#);
+        assert_eq!(p.hotkeys.answer.as_deref(), Some("F4"));
+        assert_eq!(p.hotkeys.focus_overlay, None);
+        // Saved explicitly: kept as is.
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"focus_overlay":null}}"#);
+        assert_eq!(p.hotkeys.focus_overlay, None);
     }
 
     #[test]

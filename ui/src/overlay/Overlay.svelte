@@ -18,6 +18,7 @@
   import { EngineStore } from '../state/engine.svelte';
   import AdjustHint from './AdjustHint.svelte';
   import NavHint from './NavHint.svelte';
+  import { formatAccelerator } from '../main/shortcuts';
   import './overlay.css';
 
   const store = new EngineStore();
@@ -30,13 +31,21 @@
   let answerPx = $state<number>(ANSWER_PX.def);
   let captionPx = $state<number>(CAPTION_PX.def);
   let dropping = $state(false);
-  /** Overlay content opacity (0.35..1). The native glass behind it is unaffected. */
+  /** Overlay opacity (0.35..1). Rust applies it as whole-window alpha; this only drives the slider. */
   let opacity = $state(0.96);
   /** True while the global adjust-overlay shortcut keys are live (set by Rust). */
   let adjusting = $state(false);
 
   /** True while the global navigate-overlay shortcut keys are live (set by Rust). */
   let navigating = $state(false);
+  /**
+   * True while overlay focus mode is on (set by Rust): only then does the overlay take keyboard
+   * focus. Clicks never ask for it, so the user's app stays in front.
+   */
+  let focusMode = $state(false);
+  /** The focus-mode shortcut, shown where typing needs it. */
+  let focusKey = $state<string | null>(null);
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   let mainEl: HTMLElement | undefined = $state();
   /** The control currently highlighted by keyboard navigation (class only, never DOM focus). */
   let navEl: HTMLElement | null = null;
@@ -83,20 +92,26 @@
     const onNav = (e: Event) => void runNav((e as CustomEvent<{ cmd: string }>).detail.cmd);
     window.addEventListener('proctal:nav-mode', onNavMode);
     window.addEventListener('proctal:nav', onNav);
+    const onFocusMode = (e: Event) => void applyFocusMode((e as CustomEvent<{ active: boolean }>).detail.active);
+    window.addEventListener('proctal:focus-mode', onFocusMode);
     void getPrefs().then((p) => {
+      focusKey = p.hotkeys.focus_overlay;
       captionsOpen = p.show_captions;
       answerPx = clampAnswerPx(p.answer_font_px);
       captionPx = clampCaptionPx(p.caption_font_px);
       applyScale(p.ui_scale_pct);
       opacity = p.overlay_opacity;
     });
-    // When another app takes focus, drop the focused element. Otherwise the webview restores
-    // focus to the question editor on the next click, its onfocus makes the overlay focusable
-    // again, and that click steals focus from the user's app.
-    const onWindowBlur = () => setTimeout(() => (document.activeElement as HTMLElement | null)?.blur?.(), 0);
+    // The user switched to another app: focus mode ends (the overlay is non-activating again).
+    const onWindowBlur = () =>
+      setTimeout(() => {
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        if (focusMode) void setEditorFocus(false);
+      }, 0);
     window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('proctal:focus-mode', onFocusMode);
       window.removeEventListener('proctal:opacity', onOpacity);
       window.removeEventListener('proctal:adjust', onAdjust);
       window.removeEventListener('proctal:nav-mode', onNavMode);
@@ -219,17 +234,32 @@
   const pct = $derived(Math.round(opacity * 100));
   const stepAnswer = (d: number) => void setAnswerFont(clampAnswerPx(answerPx + d));
 
-  async function openAsk() {
+  /** Focus mode on: focus the open text field (Ask or a follow-up), opening Ask if none is. Off: drop focus. */
+  async function applyFocusMode(on: boolean) {
+    focusMode = on;
+    if (!on) return (document.activeElement as HTMLElement | null)?.blur?.();
     endNav();
     moreMenu?.hidePopover?.();
-    // Make the overlay focusable and active first: a non-activating window can't take keys.
-    await setEditorFocus(true);
-    await transition(() => (askOpen = true));
+    const field = mainEl?.querySelector<HTMLElement>('form textarea, form input:not([type="range"])');
+    if (field) return field.focus();
+    if (!askOpen) await transition(() => (askOpen = true));
+    await tick();
     askInput?.focus();
+  }
+
+  async function openAsk() {
+    // Enter on Ask in navigate mode is an explicit request to type: start focus mode, which
+    // focuses the box. A click only opens it; the overlay must not take focus from the user's app.
+    const fromKeyboard = navigating;
+    endNav();
+    moreMenu?.hidePopover?.();
+    await transition(() => (askOpen = true));
+    if (fromKeyboard || focusMode) await setEditorFocus(true);
+    if (focusMode) askInput?.focus();
   }
   function closeAsk() {
     void transition(() => (askOpen = false));
-    void setEditorFocus(false);
+    if (focusMode) void setEditorFocus(false);
   }
   function submitAsk() {
     const typed = askText.trim();
@@ -250,7 +280,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
 
-<main class="overlay glass" class:dropping class:adjusting bind:this={mainEl} data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px" style:--overlay-opacity={opacity}>
+<main class="overlay glass" class:dropping class:adjusting class:focus-mode={focusMode} bind:this={mainEl} data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px">
   <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>
   <div class="sr-only" role="status">{answerStatus}</div>
   {#if dropping}
@@ -297,10 +327,11 @@
         value={pct}
         aria-label="Overlay opacity"
         aria-valuetext="{pct} percent"
-        oninput={(e) => (opacity = Number(e.currentTarget.value) / 100)}
+        oninput={(e) => {
+          opacity = Number(e.currentTarget.value) / 100;
+          void setOverlayOpacity(opacity, false);
+        }}
         onchange={() => setOverlayOpacity(opacity, true)}
-        onfocus={() => setEditorFocus(true)}
-        onblur={() => setEditorFocus(false)}
       />
       <span class="tnum">{pct}%</span>
     </label>
@@ -321,10 +352,10 @@
         bind:this={askInput}
         bind:value={askText}
         rows="2"
-        placeholder="Type a question. Enter to send, Shift+Enter for a new line."
+        placeholder={focusMode || !focusKey
+          ? 'Type a question. Enter to send, Shift+Enter for a new line.'
+          : `Press ${formatAccelerator(focusKey, mac)} to type here. Enter sends, Esc finishes.`}
         aria-label="Question"
-        onfocus={() => setEditorFocus(true)}
-        onblur={() => setEditorFocus(false)}
         onkeydown={askKey}
       ></textarea>
       <div class="ask-actions">

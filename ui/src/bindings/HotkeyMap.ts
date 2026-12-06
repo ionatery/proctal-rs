@@ -16,4 +16,9 @@ adjust_overlay: string | null,
  * answer, Esc exits. Keys are registered only while the mode is active; the overlay never
  * takes focus.
  */
-navigate_overlay: string | null, };
+navigate_overlay: string | null, 
+/**
+ * Toggles "overlay focus mode": while on, the overlay accepts typing (it is otherwise
+ * non-activating and never takes keyboard focus). Transient: the mode itself is never saved.
+ */
+focus_overlay: string | null, };

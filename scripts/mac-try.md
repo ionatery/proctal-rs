@@ -18,7 +18,8 @@ Apple silicon, macOS 14.2 or later.
 
 ## Before testing the keyboard shortcuts
 
-The defaults are bare function keys: F5 capture, F6 navigate, F7 adjust, F8 show/hide,
+The defaults are bare function keys: F4 focus mode (type in the overlay), F5 capture,
+F6 navigate, F7 adjust, F8 show/hide,
 F9 listen, F10 answer, F12 practice. (Capture is F5 rather than F11 because macOS keeps F11
 for Show Desktop.)
 
@@ -37,7 +38,9 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 - [ ] Onboarding: Connect (endpoint, models, key) → Test connection succeeds.
 - [ ] Permissions step: microphone meter moves when you speak; system audio meter moves when
       a video plays.
-- [ ] Shortcuts page shows F5 for Capture and F6–F10, F12 for the rest; recording a bare F-key (e.g. F4) is accepted.
+- [ ] Shortcuts page shows F4 for "Type in the overlay", F5 for Capture and F6–F10, F12 for
+      the rest; recording a bare F-key (e.g. F3) is accepted, and choosing a key already used
+      by another row is flagged as a conflict.
 
 **Global shortcuts (with TextEdit focused the whole time)**
 - [ ] F8 hides and shows the overlay; TextEdit keeps the cursor and you can keep typing.
@@ -52,8 +55,18 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 
 - [ ] Turn off Screen Recording for Proctal, press F5: a clear message appears (no crash).
       Turn it back on and relaunch Proctal before continuing.
-- [ ] Click Ask in the overlay and type: text goes into the box while TextEdit stays the
-      frontmost app (menu bar still says TextEdit).
+- [ ] Click Ask in the overlay: the box opens and says "Press F4 to type here"; typing still
+      goes into TextEdit. Click and drag the overlay's top bar and resize an edge: TextEdit
+      stays the frontmost app (menu bar still says TextEdit) and keeps its cursor.
+
+**Focus mode (F4)**
+- [ ] F4: the overlay gets an orange outline, the Ask box opens and takes typing, while the
+      menu bar still says TextEdit.
+- [ ] Enter sends the question and ends focus mode; typing goes to TextEdit again.
+- [ ] F4, then Esc: the mode ends. F4 twice: on, then off.
+- [ ] With a practice follow-up box open, F4 types into that box instead.
+- [ ] In focus mode press F6 or F7: focus mode ends and that mode starts.
+- [ ] Quit and reopen Proctal: focus mode is off (only the F4 key itself is saved).
 
 **Navigate mode (F6)**
 - [ ] F6: a "Navigate overlay" hint appears and Answer is outlined.
@@ -71,6 +84,9 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 **Adjust mode (F7)**
 - [ ] Arrows move the overlay, Cmd+arrows nudge, Shift+arrows resize, + / − change
       opacity, [ / ] change text size, Esc finishes. Position is kept after relaunch.
+- [ ] Lowering opacity makes the whole overlay see-through: the window behind it (and the
+      glass itself) shows through, not just fainter text.
+- [ ] The whole time, TextEdit stays the active app.
 
 **Hide from screen sharing**
 - [ ] Settings → Overlay → turn on "Hide from screen sharing". Take a screenshot

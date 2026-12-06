@@ -12,10 +12,10 @@
   padding: var(--s3);
   gap: var(--s2);
   container: ov / inline-size;
-  /* Content opacity from prefs (0.35..1); the native glass behind the window is not touched. */
-  opacity: var(--overlay-opacity, 1);
   transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease);
 }
+/* Focus mode: the overlay takes typing (it is otherwise non-activating). */
+.overlay.focus-mode { outline: 2px solid var(--ember); outline-offset: -5px; }
 /* Adjust mode: the global arrow-key shortcuts are live; AdjustHint lists them. */
 .overlay.adjusting { outline: 2px dashed var(--ember); outline-offset: -5px; }
 /* Navigate mode: keyboard highlight on the current control (class only; the window never takes focus). */

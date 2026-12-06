@@ -268,7 +268,7 @@ let prefs: AppPreferences = {
   suggest_follow_ups: true,
   practice_follow_ups: true,
   spoken_math: true,
-  hotkeys: { show_hide: 'F8', listen: 'F9', answer: 'F10', capture: 'F11', practice: null, adjust_overlay: 'F7', navigate_overlay: 'F6' },
+  hotkeys: { show_hide: 'F8', listen: 'F9', answer: 'F10', capture: 'F11', practice: null, adjust_overlay: 'F7', navigate_overlay: 'F6', focus_overlay: 'F4' },
   screen_share_privacy: false,
 };
 const secrets = new Map<string, string>();

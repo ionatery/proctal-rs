@@ -13,6 +13,7 @@
     { id: 'capture', label: 'Capture the screen', hint: '' },
     { id: 'practice', label: 'Start a practice session', hint: '' },
     { id: 'navigate_overlay', label: 'Navigate the overlay', hint: 'Then Tab or the arrows move between buttons, Enter presses, Page Up/Down scroll, Esc finishes.' },
+    { id: 'focus_overlay', label: 'Type in the overlay', hint: 'Turns focus mode on or off. The overlay never takes focus otherwise, so the app you are using stays in front. Enter sends, Esc finishes.' },
     { id: 'adjust_overlay', label: 'Adjust the overlay', hint: 'Then arrows move it, Shift+arrows resize, + and - fade it, [ and ] change the text size, Enter finishes.' },
   ];
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);

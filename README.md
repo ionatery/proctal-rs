@@ -22,8 +22,9 @@ Settings → Shortcuts):
 
 | Key | Action |
 | --- | --- |
+| F4 | Overlay focus mode on or off: the Ask box (or an open follow-up box) takes typing; Enter sends, Esc finishes. Outside focus mode the overlay never takes focus |
 | F6 | Navigate the overlay: Tab / → next button, Shift+Tab / ← previous, Enter / Space press, ↑ ↓ PgUp PgDn Home End scroll the answer, Esc done |
-| F7 | Adjust the overlay: arrows move, Shift+arrows resize, + / − opacity, [ / ] text size, Enter / Esc done |
+| F7 | Adjust the overlay: arrows move, Shift+arrows resize, + / − opacity (see-through), [ / ] text size, Enter / Esc done |
 | F8 | Show or hide the overlay |
 | F9 | Start or stop listening |
 | F10 | Answer: uses the latest spoken question together with any attached screenshots |
@@ -161,6 +162,12 @@ in the tauri-plugin-updater 2.12 schema, and whether `tauri build` fails when
 ## Notes
 
 - The overlay window is hidden at launch and never takes keyboard focus from the
-  app you are working in.
+  app you are working in: showing, clicking, dragging, resizing and adjust mode leave
+  that app in front. Typing into the overlay needs focus mode (F4). On macOS the
+  overlay is a non-activating panel, so your app stays frontmost even while you type.
+  On Windows typing needs the foreground, so focus mode takes it and hands it back to
+  your app when the mode ends.
+- Opacity makes the whole overlay see-through (glass and text together), so the
+  windows behind it show.
 - Network calls to AI providers happen only in Rust. The webview cannot reach them
   directly (see the Content Security Policy in `tauri.conf.json`).

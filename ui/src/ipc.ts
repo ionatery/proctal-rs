@@ -36,7 +36,7 @@ const COMMANDS = {
   testConnection: 'test_connection', // { prefs, target } -> ms (unsaved settings, saved key)
   captureScreen: 'capture_screen', // () ; result arrives as EngineEvent::Images
   addImage: 'add_image', // RAW BODY: the image bytes (PNG, JPEG or WebP, <= 25 MB) from a paste or drop; the thumbnail arrives as EngineEvent::Images
-  setEditorFocus: 'set_editor_focus', // { focused: boolean } toggles overlay key-ability
+  setEditorFocus: 'set_editor_focus', // { focused: boolean } turns overlay focus mode on/off (transient)
   hideOverlay: 'hide_overlay',
   showMainWindow: 'show_main_window',
   quitApp: 'quit_app', // (): cancels the engine, then exits the app
@@ -192,8 +192,12 @@ export async function showContextMenu(hasSelection: boolean): Promise<void> {
   await invoke(COMMANDS.showContextMenu, { hasSelection });
 }
 
+/** Turns overlay focus mode on or off; Rust answers with a `proctal:focus-mode` event. */
 export async function setEditorFocus(focused: boolean): Promise<void> {
-  if (!inTauri()) return;
+  if (!inTauri()) {
+    window.dispatchEvent(new CustomEvent('proctal:focus-mode', { detail: { active: focused } }));
+    return;
+  }
   await invoke(COMMANDS.setEditorFocus, { focused });
 }
 

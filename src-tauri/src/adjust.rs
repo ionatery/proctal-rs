@@ -155,6 +155,8 @@ pub fn toggle(app: &AppHandle) {
 
 fn enter(app: &AppHandle) {
     nav::exit(app);
+    // Its global keys would otherwise fight typing in the overlay.
+    shell::set_focus_mode(app, false);
     shell::show_overlay(app);
     let gs = app.global_shortcut();
     let mut registered = Vec::new();

@@ -1,8 +1,14 @@
 //! Window creation and overlay behaviour.
 //!
 //! Windows overlay: `focusable(false)` (tao maps it to WS_EX_NOACTIVATE), a subclass that
-//! answers WM_MOUSEACTIVATE with MA_NOACTIVATE, and `SW_SHOWNOACTIVATE`. The overlay becomes
-//! focusable only while the question editor is focused. After creation, tao's flags say
+//! answers WM_MOUSEACTIVATE with MA_NOACTIVATE, and `SW_SHOWNOACTIVATE`. Showing, clicking,
+//! dragging, resizing and adjust mode never activate it. It takes keyboard focus only in
+//! "overlay focus mode" (the `focus_overlay` shortcut, or Enter on Ask in navigate mode), which
+//! is transient: it ends on the shortcut, Esc, sending a question, hiding the overlay, or the
+//! user switching to another app, and is never saved. macOS: a non-activating NSPanel that may
+//! become key only in focus mode, so the user's app stays frontmost even while typing. Windows
+//! has no such thing: typing needs the foreground, so focus mode takes it and gives it back to
+//! the previous app when the mode ends. After creation, tao's flags say
 //! "visible, not focusable" forever and we never call tao's show/hide/set_focusable on the
 //! overlay: a tao style diff while its flags disagree with reality strips WS_VISIBLE. We
 //! toggle WS_EX_NOACTIVATE and visibility with raw Win32 calls, never call `set_focus` on
@@ -151,9 +157,28 @@ pub fn apply_screen_share_privacy(app: &AppHandle, on: bool) {
     win::set_capture_exclusion(&window, on);
 }
 
-/// Live-previews (and, with `save`, stores) the overlay opacity in every window.
+/// Makes the whole overlay window see-through (glass, text and panels together) at `value`
+/// (0.35..=1.0), so what is behind it shows through. Any thread; no focus or visibility change.
+pub fn apply_overlay_alpha(app: &AppHandle, value: f32) {
+    let v = value.clamp(adjust::OPACITY_MIN, 1.0);
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        if let Some(w) = app2.get_webview_window(OVERLAY) {
+            win::set_alpha(&w, v);
+        }
+        #[cfg(target_os = "macos")]
+        mac::set_alpha(&app2, v);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = (app2, v);
+    });
+}
+
+/// Live-previews (and, with `save`, stores) the overlay opacity: the window alpha, plus an
+/// event so the sliders in both windows follow.
 pub fn set_overlay_opacity(app: &AppHandle, value: f32, save: bool) {
     let v = value.clamp(adjust::OPACITY_MIN, 1.0);
+    apply_overlay_alpha(app, v);
     eval_all(
         app,
         &format!("window.dispatchEvent(new CustomEvent('proctal:opacity',{{detail:{v}}}))"),
@@ -231,8 +256,29 @@ pub fn refresh_appearance(app: &AppHandle) {
     );
 }
 
-/// True while the question editor needs real activation.
+/// True while overlay focus mode is on: the overlay may take keyboard focus.
 static EDITOR_FOCUS: AtomicBool = AtomicBool::new(false);
+
+/// Windows: the other app's window that was in front when focus mode started.
+#[cfg(windows)]
+static PREV_FOREGROUND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+/// True while overlay focus mode is on.
+pub fn is_focus_mode() -> bool {
+    EDITOR_FOCUS.load(Ordering::SeqCst)
+}
+
+pub fn toggle_focus_mode(app: &AppHandle) {
+    set_focus_mode(app, !is_focus_mode());
+}
+
+/// Tells the overlay page that focus mode started (it focuses a text field, opening Ask if
+/// none is open) or ended (it drops focus).
+fn notify_focus_mode(app: &AppHandle, active: bool) {
+    if let Some(w) = app.get_webview_window(OVERLAY) {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('proctal:focus-mode',{{detail:{{active:{active}}}}}))"));
+    }
+}
 
 /// Builds every window declared in `tauri.conf.json` (`create: false`) so each gets the
 /// navigation guard and new-window denial, which config-created windows cannot have.
@@ -350,6 +396,7 @@ pub fn show_main(app: &AppHandle) {
     // user starts typing in the main window.
     crate::nav::exit(app);
     adjust::exit(app);
+    set_focus_mode(app, false);
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -365,7 +412,13 @@ pub fn show_overlay(app: &AppHandle) {
             return;
         };
         #[cfg(windows)]
-        win::show_no_activate(&w);
+        {
+            win::show_no_activate(&w);
+            // Re-assert the alpha in case a tao style diff dropped WS_EX_LAYERED.
+            if let Some(state) = app2.try_state::<Arc<AppState>>() {
+                win::set_alpha(&w, state.prefs_snapshot().overlay_opacity);
+            }
+        }
         #[cfg(target_os = "macos")]
         mac::show_panel(&app2);
         // No set_focus here, ever.
@@ -378,13 +431,13 @@ pub fn show_overlay(app: &AppHandle) {
 pub fn hide_overlay(app: &AppHandle) {
     adjust::exit(app);
     nav::exit(app);
+    set_focus_mode(app, false);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         #[cfg_attr(not(windows), allow(unused_variables))]
         let Some(w) = app2.get_webview_window(OVERLAY) else {
             return;
         };
-        EDITOR_FOCUS.store(false, Ordering::SeqCst);
         #[cfg(windows)]
         {
             win::set_no_activate(&w, true);
@@ -405,12 +458,16 @@ pub fn toggle_overlay(app: &AppHandle) {
     }
 }
 
-/// `true`: the overlay becomes focusable and takes focus (typing in the editor).
-/// `false`: back to non-activating.
-pub fn set_editor_focus(app: &AppHandle, focused: bool) {
-    if focused {
-        // Globally registered Enter/Tab/Space would hijack typing.
+/// Overlay focus mode. `true`: the overlay becomes keyable so typing goes into it (macOS:
+/// the panel becomes key without activating Proctal; Windows: it takes the foreground, and the
+/// previous app's window is remembered). `false`: back to non-activating, and on Windows the
+/// remembered window gets the foreground back if the overlay still has it. Transient, never
+/// saved. Ends navigate and adjust mode: their global Tab/Enter/arrow keys would eat typing.
+pub fn set_focus_mode(app: &AppHandle, on: bool) {
+    if on {
         nav::exit(app);
+        adjust::exit(app);
+        show_overlay(app);
     }
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
@@ -418,22 +475,35 @@ pub fn set_editor_focus(app: &AppHandle, focused: bool) {
         let Some(w) = app2.get_webview_window(OVERLAY) else {
             return;
         };
-        EDITOR_FOCUS.store(focused, Ordering::SeqCst);
+        let was = EDITOR_FOCUS.swap(on, Ordering::SeqCst);
+        if was == on {
+            return;
+        }
         // Windows: toggle WS_EX_NOACTIVATE directly; never tao's set_focusable (see create_all).
         #[cfg(windows)]
-        win::set_no_activate(&w, !focused);
-        // macOS: canBecomeKey toggle (Spotlight pattern); never set_focus.
+        if on {
+            PREV_FOREGROUND.store(
+                win::foreground_of_other_process().unwrap_or(0),
+                Ordering::SeqCst,
+            );
+            win::set_no_activate(&w, false);
+        } else {
+            win::set_no_activate(&w, true);
+            win::restore_foreground(&w, PREV_FOREGROUND.swap(0, Ordering::SeqCst));
+        }
+        // macOS: canBecomeKey toggle (Spotlight pattern); never set_focus or activation.
         #[cfg(target_os = "macos")]
-        mac::set_key(&app2, focused);
+        mac::set_key(&app2, on);
         #[cfg(not(any(windows, target_os = "macos")))]
         {
-            if let Err(e) = w.set_focusable(focused) {
+            if let Err(e) = w.set_focusable(on) {
                 tracing::warn!(error = %e, "set_focusable failed");
             }
-            if focused {
+            if on {
                 let _ = w.set_focus();
             }
         }
+        notify_focus_mode(&app2, on);
     });
 }
 
@@ -500,6 +570,13 @@ mod mac {
         }
     }
 
+    /// Whole-window alpha (NSWindow.alphaValue): content and vibrancy fade together.
+    pub fn set_alpha(app: &AppHandle, value: f32) {
+        if let Ok(p) = app.get_webview_panel(OVERLAY) {
+            p.set_alpha_value(f64::from(value));
+        }
+    }
+
     pub fn hide_panel(app: &AppHandle) {
         CAN_KEY.store(false, Ordering::SeqCst);
         if let Ok(p) = app.get_webview_panel(OVERLAY) {
@@ -529,12 +606,14 @@ mod win {
     use std::sync::atomic::Ordering;
 
     use tauri::WebviewWindow;
-    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
-        ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
-        WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
+        GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
+        SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
+        SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, LWA_ALPHA, MA_NOACTIVATE, SW_HIDE,
+        SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE,
     };
 
     use super::EDITOR_FOCUS;
@@ -602,6 +681,63 @@ mod win {
         }
     }
 
+    /// Whole-window alpha: WS_EX_LAYERED + LWA_ALPHA (works with WebView2 and the DWM glass).
+    /// At full opacity the layered style is removed so the window composes normally again.
+    /// Raw style edit, like `set_no_activate`: never through tao's style diff.
+    pub fn set_alpha(w: &WebviewWindow, value: f32) {
+        let Some(hwnd) = raw(w) else { return };
+        let alpha = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+        // SAFETY: valid HWND of a live top-level window; main thread; read-modify-write of
+        // one extended-style bit, then the layered attributes of that same window.
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let bit = WS_EX_LAYERED.0 as isize;
+            if alpha == u8::MAX {
+                if ex & bit != 0 {
+                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !bit);
+                }
+                return;
+            }
+            if ex & bit == 0 {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | bit);
+            }
+            if let Err(e) = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA) {
+                tracing::warn!(error = %e, "SetLayeredWindowAttributes failed");
+            }
+        }
+    }
+
+    /// The foreground window when it belongs to another process, as a raw handle.
+    pub fn foreground_of_other_process() -> Option<isize> {
+        // SAFETY: plain Win32 queries.
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.0.is_null() {
+                return None;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            (pid != std::process::id()).then_some(h.0 as isize)
+        }
+    }
+
+    /// Gives the foreground back to `prev` (a handle from `foreground_of_other_process`), but
+    /// only while the overlay still has it: if the user already moved to another app, leave
+    /// them there.
+    pub fn restore_foreground(w: &WebviewWindow, prev: isize) {
+        let Some(hwnd) = raw(w) else { return };
+        let prev = HWND(prev as *mut c_void);
+        // SAFETY: plain Win32 calls; `prev` is checked with IsWindow before use, and a stale
+        // handle only makes SetForegroundWindow fail.
+        unsafe {
+            if prev.0.is_null() || GetForegroundWindow() != hwnd || !IsWindow(Some(prev)).as_bool()
+            {
+                return;
+            }
+            let _ = SetForegroundWindow(prev);
+        }
+    }
+
     /// Sets or clears WS_EX_NOACTIVATE without going through tao's style diff.
     pub fn set_no_activate(w: &WebviewWindow, on: bool) {
         let Some(hwnd) = raw(w) else { return };
@@ -614,9 +750,8 @@ mod win {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
             }
             if !on {
-                // The click that opened the editor arrived while the window was still
-                // non-activating, so it did not activate. Take the foreground now (we just
-                // received real input, so Windows allows it); otherwise typing needs a 2nd click.
+                // Focus mode started from a key press (the shortcut), so Windows lets this
+                // process take the foreground; typing goes nowhere else on Windows.
                 let _ = SetForegroundWindow(hwnd);
             }
         }

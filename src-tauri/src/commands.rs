@@ -273,38 +273,13 @@ pub fn show_context_menu(
         None::<&str>,
     )
     .map_err(msg)?;
+    // A native menu activates its window, so the overlay shows one only in focus mode (where
+    // it already has focus); otherwise its More menu has the same actions.
+    if label == shell::OVERLAY && !shell::is_focus_mode() {
+        return Ok(());
+    }
     let menu = Menu::with_items(&app, &[&copy, &all]).map_err(msg)?;
-    // The native menu activates the (non-activating) overlay; give the user's app focus back
-    // once it closes. Only the overlay does this: the main window is meant to keep focus.
-    #[cfg(windows)]
-    let prev = (label == shell::OVERLAY).then(prev_foreground).flatten();
-    let r = menu.popup(window.as_ref().window()).map_err(msg);
-    #[cfg(windows)]
-    if let Some(h) = prev {
-        // SAFETY: plain Win32 call on a handle we read a moment ago; failure is harmless.
-        unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(
-                windows::Win32::Foundation::HWND(h as *mut std::ffi::c_void),
-            );
-        }
-    }
-    r
-}
-
-/// The foreground window of another process, as a raw handle.
-#[cfg(windows)]
-fn prev_foreground() -> Option<isize> {
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    // SAFETY: plain Win32 queries.
-    unsafe {
-        let h = GetForegroundWindow();
-        if h.0.is_null() {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        (pid != std::process::id()).then_some(h.0 as isize)
-    }
+    menu.popup(window.as_ref().window()).map_err(msg)
 }
 
 /// Handles a click on the menu above: runs the matching edit command in that window.
@@ -334,7 +309,9 @@ fn is_supported_image(b: &[u8]) -> bool {
 
 #[tauri::command]
 pub fn set_editor_focus(app: AppHandle, focused: bool) {
-    shell::set_editor_focus(&app, focused);
+    // Overlay focus mode (see `shell::set_focus_mode`): the page asks for it only on an
+    // explicit keyboard request and ends it on Esc or send. Clicks never call this.
+    shell::set_focus_mode(&app, focused);
 }
 
 #[tauri::command]

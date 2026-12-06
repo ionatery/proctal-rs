@@ -172,11 +172,15 @@ pub struct HotkeyMap {
     /// answer, Esc exits. Keys are registered only while the mode is active; the overlay never
     /// takes focus.
     pub navigate_overlay: Option<String>,
+    /// Toggles "overlay focus mode": while on, the overlay accepts typing (it is otherwise
+    /// non-activating and never takes keyboard focus). Transient: the mode itself is never saved.
+    pub focus_overlay: Option<String>,
 }
 
 impl Default for HotkeyMap {
     fn default() -> Self {
         Self {
+            focus_overlay: Some("F4".into()),
             navigate_overlay: Some("F6".into()),
             adjust_overlay: Some("F7".into()),
             show_hide: Some("F8".into()),
@@ -245,7 +249,8 @@ pub struct AppPreferences {
     pub save_history: bool,
     pub auto_answer: bool,
     pub show_captions: bool,
-    /// Overlay opacity 0.35..=1.0, applied to the overlay content (not the native glass).
+    /// Overlay opacity 0.35..=1.0: whole-window alpha, so the overlay (glass, text and panels)
+    /// is see-through and the work behind it shows.
     pub overlay_opacity: f32,
     /// Last overlay position/size in physical pixels; `None` = default placement.
     pub overlay_bounds: Option<WindowBounds>,

@@ -1,4 +1,4 @@
-//! Global shortcuts: the six from `prefs.hotkeys`, each forwarded to the engine or window code.
+//! Global shortcuts from `prefs.hotkeys`, each forwarded to the engine or window code.
 
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ enum Hotkey {
     Practice,
     AdjustOverlay,
     NavigateOverlay,
+    FocusOverlay,
 }
 
 impl Hotkey {
@@ -30,6 +31,7 @@ impl Hotkey {
             Hotkey::Practice => "practice",
             Hotkey::AdjustOverlay => "adjust overlay",
             Hotkey::NavigateOverlay => "navigate overlay",
+            Hotkey::FocusOverlay => "overlay focus mode",
         }
     }
 
@@ -38,11 +40,15 @@ impl Hotkey {
             Hotkey::ShowHide => return shell::toggle_overlay(app),
             Hotkey::AdjustOverlay => return adjust::toggle(app),
             Hotkey::NavigateOverlay => return nav::toggle(app),
+            Hotkey::FocusOverlay => return shell::toggle_focus_mode(app),
             _ => {}
         }
         let state = app.state::<Arc<AppState>>().inner().clone();
         match self {
-            Hotkey::ShowHide | Hotkey::AdjustOverlay | Hotkey::NavigateOverlay => {}
+            Hotkey::ShowHide
+            | Hotkey::AdjustOverlay
+            | Hotkey::NavigateOverlay
+            | Hotkey::FocusOverlay => {}
             Hotkey::Listen => state.perform(UserAction::ToggleListening),
             Hotkey::Answer => state.perform(UserAction::Answer { typed: None }),
             Hotkey::Practice => state.perform(UserAction::StartPractice {
@@ -82,6 +88,7 @@ pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
         (Hotkey::Practice, &map.practice),
         (Hotkey::AdjustOverlay, &map.adjust_overlay),
         (Hotkey::NavigateOverlay, &map.navigate_overlay),
+        (Hotkey::FocusOverlay, &map.focus_overlay),
     ];
     let mut failed = Vec::new();
     for (key, acc) in entries {
