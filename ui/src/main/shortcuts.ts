@@ -28,6 +28,8 @@ export function captureAccelerator(e: KeyInput, mac: boolean): Captured {
   if (MODIFIER_CODES.test(e.code)) return { ok: 'pending' };
   const key = keyName(e.code);
   if (!key) return { ok: false, reason: 'That key can’t be used in a shortcut.' };
+  // Windows reserves F12 for the debugger, so RegisterHotKey can't use it, with or without modifiers.
+  if (!mac && key === 'F12') return { ok: false, reason: 'Windows reserves F12, pick another key.' };
   const parts: string[] = [];
   const primary = mac ? e.metaKey : e.ctrlKey;
   if (primary) parts.push('CmdOrCtrl');
@@ -35,7 +37,8 @@ export function captureAccelerator(e: KeyInput, mac: boolean): Captured {
   if (!mac && e.metaKey) parts.push('Super');
   if (e.altKey) parts.push('Alt');
   if (e.shiftKey) parts.push('Shift');
-  if (mac && parts.length === 0 && FUNCTION_CODE.test(key)) return { ok: true, accelerator: key };
+  // A function key may stand alone on both platforms.
+  if (parts.length === 0 && FUNCTION_CODE.test(key)) return { ok: true, accelerator: key };
   // Option/Alt (with or without Shift) types characters on macOS and AltGr on Windows: it needs a real modifier too.
   const strong = primary || (mac ? e.ctrlKey : e.metaKey);
   if (!strong) {

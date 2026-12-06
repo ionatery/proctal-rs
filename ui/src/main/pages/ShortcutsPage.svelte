@@ -12,6 +12,8 @@
     { id: 'answer', label: 'Answer the last question', hint: '' },
     { id: 'capture', label: 'Capture the screen', hint: '' },
     { id: 'practice', label: 'Start a practice session', hint: '' },
+    { id: 'navigate_overlay', label: 'Navigate the overlay', hint: 'Then Tab or the arrows move between buttons, Enter presses, Page Up/Down scroll, Esc finishes.' },
+    { id: 'focus_overlay', label: 'Interact with the overlay', hint: 'Makes the overlay clickable and lets you type in it; press again (or Esc) to finish. Otherwise clicks pass through it to the app underneath, and it never takes focus.' },
     { id: 'adjust_overlay', label: 'Adjust the overlay', hint: 'Then arrows move it, Shift+arrows resize, + and - fade it, [ and ] change the text size, Enter finishes.' },
   ];
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -111,9 +113,9 @@
   {#if blocked}<span class="status" data-err>Fix the conflicts to save.</span>{/if}
 </div>
 {#if mac}
-  <p class="hint">Use a function key by itself or include Command or Control in the shortcut.</p>
+  <p class="hint">Use a function key by itself or include Command or Control.</p>
 {:else}
-  <p class="hint">Include Control or the Windows key. Alt alone can type characters.</p>
+  <p class="hint">Use a function key by itself (not F12) or include Control or the Windows key. Alt alone can type characters.</p>
 {/if}
 
 <style>

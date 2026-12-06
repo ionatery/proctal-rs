@@ -36,12 +36,15 @@ it('shows the adjust-mode hint with its keys while Rust says the mode is active'
   unmount(app);
 });
 
-it('applies opacity events to the overlay content only', async () => {
+it('follows opacity events in its slider without fading the page itself', async () => {
   const { target, app } = await open();
   window.dispatchEvent(new CustomEvent('proctal:opacity', { detail: 0.6 }));
-  await expect.poll(() => target.querySelector<HTMLElement>('main.overlay')?.style.getPropertyValue('--overlay-opacity')).toBe('0.6');
   const slider = target.querySelector<HTMLInputElement>('.more-menu input[type="range"]')!;
-  expect(slider.value).toBe('60');
+  await expect.poll(() => slider.value).toBe('60');
+  // Whole-window alpha is applied natively; the page must not fade on top of it.
+  const main = target.querySelector<HTMLElement>('main.overlay')!;
+  expect(main.style.opacity).toBe('');
+  expect(main.style.getPropertyValue('--overlay-opacity')).toBe('');
   unmount(app);
 });
 

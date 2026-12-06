@@ -38,7 +38,7 @@
       items: [
         { id: 'audio', label: 'Audio', icon: 'audio', blurb: 'Pick the microphone and system audio device, and check that levels move.' },
         { id: 'connection', label: 'Connection', icon: 'connection', blurb: 'Connect to Azure OpenAI or the OpenAI API.' },
-        { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', blurb: 'Up to six global shortcuts.' },
+        { id: 'shortcuts', label: 'Shortcuts', icon: 'shortcuts', blurb: 'Up to seven global shortcuts.' },
       ],
     },
     { items: [{ id: 'history', label: 'History', icon: 'history', blurb: 'Review earlier answers and practice sessions.' }] },

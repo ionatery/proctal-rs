@@ -44,7 +44,8 @@ caption_font_px: number,
  */
 ui_scale_pct: number, save_history: boolean, auto_answer: boolean, show_captions: boolean, 
 /**
- * Overlay opacity 0.35..=1.0, applied to the overlay content (not the native glass).
+ * Overlay opacity 0.35..=1.0: whole-window alpha, so the overlay (glass, text and panels)
+ * is see-through and the work behind it shows.
  */
 overlay_opacity: number, 
 /**

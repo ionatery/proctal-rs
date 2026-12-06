@@ -1265,3 +1265,143 @@ async fn images_keep_their_order_are_capped_at_six_and_default_the_prompt() {
     let req = h.answers.request(0);
     assert_eq!(req.images.len(), 6);
 }
+
+#[tokio::test(start_paused = true)]
+async fn answer_shortcut_uses_attached_images_with_typed_or_default_questions() {
+    let mut h = H::new();
+    // Nothing at all: unchanged error.
+    h.act(UserAction::Answer { typed: None });
+    assert!(matches!(
+        h.next_event().await,
+        EngineEvent::Error(ProctalError::NothingToAnswer)
+    ));
+
+    // A screenshot alone: default prompt, image attached.
+    h.act(UserAction::AddImage(png(40)));
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert!(
+        ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question.starts_with("Explain what this shows")))
+    );
+    assert_eq!(h.answers.request(0).images.len(), 1);
+
+    // Typed question includes the still-attached image.
+    h.act(answer("What is on screen?"));
+    h.until(is_done).await;
+    assert_eq!(h.answers.request(1).images.len(), 1);
+
+    // No new image since: the shortcut repeats the last real question, still with the image.
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert!(
+        ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question == "What is on screen?"))
+    );
+    assert_eq!(h.answers.request(2).images.len(), 1);
+
+    // A fresh screenshot switches back to the default prompt, and a pending one is awaited.
+    h.act(UserAction::AddImage(png(50)));
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert!(
+        ev.iter().any(|e| matches!(e, EngineEvent::Answer(AnswerChunk::Start { question, .. }) if question.starts_with("Explain what this shows")))
+    );
+    assert_eq!(h.answers.request(3).images.len(), 2);
+}
+
+/// Slow enough to decode that a back-to-back Answer is guaranteed to arrive first.
+fn big_png() -> bytes::Bytes {
+    let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(3000, 3000, |x, y| {
+        image::Rgb([(x ^ y) as u8, (x * 7 + y) as u8, (y * 3) as u8])
+    }));
+    let mut out = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    bytes::Bytes::from(out)
+}
+
+fn started(ev: &[EngineEvent]) -> Option<(usize, String)> {
+    ev.iter().enumerate().find_map(|(i, e)| match e {
+        EngineEvent::Answer(AnswerChunk::Start { question, .. }) => Some((i, question.clone())),
+        _ => None,
+    })
+}
+
+#[tokio::test(start_paused = true)]
+async fn spoken_question_plus_image_answers_the_spoken_question_with_the_image() {
+    let mut h = H::with(AudioCfg::default(), base_prefs());
+    h.start_listening().await;
+    h.trans.final_(I, "a", "What is a mutex?");
+    h.settle(2000).await;
+    h.act(UserAction::AddImage(png(40)));
+    h.until(|e| matches!(e, EngineEvent::Images(t) if t.len() == 1))
+        .await;
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert_eq!(started(&ev).unwrap().1, "What is a mutex?");
+    assert_eq!(h.answers.request(0).images.len(), 1);
+    // The spoken question is now the remembered one (no new image, no new speech).
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert_eq!(started(&ev).unwrap().1, "What is a mutex?");
+}
+
+#[tokio::test(start_paused = true)]
+async fn answer_during_image_decode_waits_for_the_image() {
+    let mut h = H::new();
+    h.act(UserAction::AddImage(big_png()));
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    let images_at = ev
+        .iter()
+        .position(|e| matches!(e, EngineEvent::Images(t) if t.len() == 1))
+        .expect("image became ready");
+    let (start_at, q) = started(&ev).unwrap();
+    assert!(
+        images_at < start_at,
+        "answer must start after the image is ready"
+    );
+    assert!(q.starts_with("Explain what this shows"));
+    assert_eq!(h.answers.request(0).images.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancel_or_clear_while_an_answer_waits_for_an_image_drops_the_answer() {
+    for clear in [false, true] {
+        let mut h = H::new();
+        h.act(UserAction::AddImage(big_png()));
+        h.act(UserAction::Answer { typed: None });
+        h.act(if clear {
+            UserAction::ClearImages
+        } else {
+            UserAction::Cancel
+        });
+        h.settle(2000).await;
+        tokio::task::yield_now().await;
+        let ev = h.drain();
+        assert!(started(&ev).is_none(), "no answer may fire (clear={clear})");
+        assert_eq!(h.phase(), SessionPhase::Idle);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn practice_started_while_an_answer_waits_for_an_image_drops_the_answer() {
+    let mut h = H::new();
+    h.answers.push(text(&questions_json(2)));
+    h.act(UserAction::AddImage(big_png()));
+    h.act(UserAction::Answer { typed: None });
+    h.act(UserAction::StartPractice {
+        count: Some(2),
+        mix: None,
+    });
+    h.settle(2000).await;
+    tokio::task::yield_now().await;
+    let ev = h.drain();
+    assert!(
+        started(&ev).is_none(),
+        "the live answer must not fire inside practice"
+    );
+    assert!(
+        h.answers.request(0).images.is_empty(),
+        "only the practice question request may be sent"
+    );
+}

@@ -1,6 +1,7 @@
 //! macOS platform (14+): Core Audio process tap (system audio) and Core Audio input device
 //! (microphone) through `cidre`, Keychain secrets, TCC permission probes, ScreenCaptureKit
-//! screenshots. No content protection, sharing-type or capture-exclusion calls of any kind.
+//! screenshots (which leave out Proctal's own windows). The overlay's screen-share privacy
+//! (NSWindow sharingType) lives in the Tauri shell, not here.
 
 use std::sync::Arc;
 

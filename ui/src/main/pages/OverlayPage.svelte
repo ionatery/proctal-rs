@@ -40,7 +40,7 @@
     />
     <span class="status" aria-live="polite">{pct}%</span>
   </div>
-  <small class="hint">The overlay’s text and panels fade together, so you can see your work through it. Lower values are harder to read.</small>
+  <small class="hint">Lower it to make the whole overlay see-through, so the windows behind it show. Lower values are harder to read.</small>
 </section>
 
 <section class="card">

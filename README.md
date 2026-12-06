@@ -15,6 +15,29 @@ network calls are made from Rust.
 Status: early development (v0.1.0). Windows is tested end to end; the macOS build
 has not been verified on hardware yet ([scripts/mac-try.md](scripts/mac-try.md)).
 
+## Keyboard shortcuts
+
+Proctal works fully from the keyboard. Default global shortcuts (change them under
+Settings → Shortcuts):
+
+| Key | Action |
+| --- | --- |
+| F4 | Interact with the overlay on or off: it becomes clickable and the Ask box (or an open follow-up box) takes typing; Enter sends, Esc finishes. Otherwise clicks pass through the overlay and it never takes focus |
+| F6 | Navigate the overlay: Tab / → next button, Shift+Tab / ← previous, Enter / Space press, ↑ ↓ PgUp PgDn Home End scroll the answer, Esc done |
+| F7 | Adjust the overlay: arrows move, Shift+arrows resize, + / − opacity (see-through), [ / ] text size, Enter / Esc done |
+| F8 | Show or hide the overlay |
+| F9 | Start or stop listening |
+| F10 | Answer: uses the latest spoken question together with any attached screenshots |
+| F11 (Windows), F5 (macOS) | Capture the display the pointer is on and attach it (up to 6 screenshots). macOS keeps F11 for Show Desktop |
+| F12 | Start a practice session (macOS only; Windows reserves F12, so it is unbound there) |
+
+Global shortcuts take the key from every other app while Proctal runs (for example F11
+on Windows no longer toggles browser full screen). The navigate and adjust keys (Tab, Enter, arrows,
+and so on) are taken only while those modes are on, and are released after 20 s (navigate)
+or 10 s (adjust) without a key press. On laptops whose F-keys control brightness or
+volume, hold Fn (or turn on Fn Lock on Windows, or "Use F1, F2, etc. keys as standard
+function keys" on macOS).
+
 ## Repository layout
 
 - `crates/proctal-core`: session engine, providers (Responses API, realtime
@@ -138,7 +161,14 @@ in the tauri-plugin-updater 2.12 schema, and whether `tauri build` fails when
 
 ## Notes
 
-- The overlay window is hidden at launch and never takes keyboard focus from the
-  app you are working in.
+- The overlay is click-through and see-through by default: the mouse reaches the
+  window underneath, and the overlay never takes keyboard focus from the app you are
+  working in. Press F4 to click, drag, resize, drop images or type in it; press F4 or
+  Esc again to go back. Navigate (F6) and adjust (F7) mode work without it. On macOS the
+  overlay is a non-activating panel, so your app stays frontmost even while you type.
+  On Windows typing needs the foreground, so focus mode takes it and hands it back to
+  your app when the mode ends.
+- Opacity (85% by default) makes the whole overlay see-through (glass and text
+  together), so the windows behind it show.
 - Network calls to AI providers happen only in Rust. The webview cannot reach them
   directly (see the Content Security Policy in `tauri.conf.json`).

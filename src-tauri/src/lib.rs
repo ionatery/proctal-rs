@@ -9,6 +9,7 @@ mod hotkeys;
 mod hub;
 mod images;
 mod logging;
+mod nav;
 mod security;
 mod shell;
 mod state;
@@ -78,6 +79,7 @@ pub fn run() {
             shell::create_all(app.handle(), state.reduce_transparency())?;
             let prefs = state.prefs_snapshot();
             shell::apply_screen_share_privacy(app.handle(), prefs.screen_share_privacy);
+            shell::apply_overlay_alpha(app.handle(), prefs.overlay_opacity);
             shell::restore_overlay_bounds(app.handle(), prefs.overlay_bounds);
             if let Err(e) = hotkeys::apply(app.handle(), &prefs.hotkeys) {
                 tracing::warn!(error = %e, "hotkeys not fully registered");

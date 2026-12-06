@@ -170,6 +170,12 @@ pub(crate) struct Actor {
     suggest_cancel: Option<CancellationToken>,
     /// Bumped by `ClearImages`; an `ImageReady` from an earlier epoch is dropped.
     image_epoch: u64,
+    /// An image was added since the last answer started (counts from `AddImage`, not decode).
+    new_image: bool,
+    /// A spoken question was finalised since the last answer started.
+    spoken_since_answer: bool,
+    /// An answer requested while images were still decoding; holds its typed question, if any.
+    deferred_answer: Option<Option<String>>,
     practice: Option<Practice>,
     levels: Levels,
     last_level_emit: Option<Instant>,
@@ -215,6 +221,9 @@ impl Actor {
             pending_images: 0,
             suggest_cancel: None,
             image_epoch: 0,
+            new_image: false,
+            spoken_since_answer: false,
+            deferred_answer: None,
             practice: None,
             levels: Levels::default(),
             last_level_emit: None,
@@ -374,6 +383,13 @@ impl Actor {
                     }
                     Err(e) => self.emit_error(e),
                 }
+                if self.pending_images == 0 {
+                    if let Some(typed) = self.deferred_answer.take() {
+                        if self.practice.is_none() {
+                            self.answer_now(typed);
+                        }
+                    }
+                }
             }
             Msg::QuestionsReady { gen, result } => self.on_questions(gen, result),
             Msg::Scored { gen, result } => self.on_scored(gen, result),
@@ -410,36 +426,31 @@ impl Actor {
                 let typed = typed
                     .map(|t| t.trim().to_string())
                     .filter(|t| !t.is_empty());
-                let question = typed
-                    .or_else(|| self.assembler.take())
-                    .or_else(|| self.last_question.clone());
-                match question {
-                    Some(q) => {
-                        self.last_question = Some(q.clone());
-                        self.start_answer(q, false);
-                    }
-                    None if self.system_audio_silent() => {
-                        self.emit_error(ProctalError::SilentSystemAudio)
-                    }
-                    None => self.emit_error(ProctalError::NothingToAnswer),
+                if self.pending_images > 0 {
+                    // A screenshot is still being decoded: answer once it lands so it rides along.
+                    self.deferred_answer = Some(typed);
+                    return;
                 }
+                self.answer_now(typed);
             }
             UserAction::AnswerImages => {
                 if self.practice.is_some() {
                     return;
                 }
-                if self.images.is_empty() {
+                if self.images.is_empty() && self.pending_images == 0 {
                     self.emit_error(ProctalError::Unsupported("Add an image first".into()));
                     return;
                 }
-                let q = self
-                    .assembler
-                    .take()
-                    .or_else(|| self.last_question.clone())
-                    .unwrap_or_else(|| images::DEFAULT_IMAGE_PROMPT.into());
-                self.start_answer(q, true);
+                if self.pending_images > 0 {
+                    self.deferred_answer = Some(None);
+                    return;
+                }
+                self.answer_now(None);
             }
-            UserAction::Cancel => self.cancel(),
+            UserAction::Cancel => {
+                self.deferred_answer = None;
+                self.cancel();
+            }
             UserAction::AddImage(bytes) => {
                 if self.images.len() + self.pending_images >= images::MAX_IMAGES {
                     return self.emit_error(ProctalError::Unsupported(format!(
@@ -448,6 +459,7 @@ impl Actor {
                     )));
                 }
                 self.pending_images += 1;
+                self.new_image = true;
                 let seq = self.next_image_seq;
                 self.next_image_seq += 1;
                 let (tx, epoch) = (self.tx.clone(), self.image_epoch);
@@ -466,6 +478,8 @@ impl Actor {
             UserAction::ClearImages => {
                 self.image_epoch += 1;
                 self.pending_images = 0;
+                self.new_image = false;
+                self.deferred_answer = None;
                 self.images.clear();
                 self.emit_images();
             }
@@ -475,6 +489,7 @@ impl Actor {
                 self.buffer.clear();
                 self.assembler.clear();
                 self.last_question = None;
+                self.spoken_since_answer = false;
             }
             UserAction::FollowUp { text } => {
                 let text = text.trim().to_string();

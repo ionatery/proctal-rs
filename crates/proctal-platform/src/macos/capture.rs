@@ -52,7 +52,17 @@ async fn grab() -> Result<Attachment> {
     let width = ((w_pt * scale).round() as usize).clamp(1, MAX_SIDE);
     let height = ((h_pt * scale).round() as usize).clamp(1, MAX_SIDE);
 
-    let filter = sc::ContentFilter::with_display_excluding_windows(display, &ns::Array::new());
+    // Leave Proctal's own windows (the overlay, the main window) out of the screenshot: the
+    // model should see what is underneath them. Matching by pid also covers the overlay when
+    // `screen_share_privacy` is off, and macOS versions that ignore `sharingType`.
+    let own_pid = std::process::id() as i32;
+    let apps = content.apps();
+    let own: Vec<&sc::RunningApp> = apps.iter().filter(|a| a.process_id() == own_pid).collect();
+    let filter = sc::ContentFilter::with_display_excluding_apps_excepting_windows(
+        display,
+        &ns::Array::from_slice(&own),
+        &ns::Array::new(),
+    );
     let mut cfg = sc::StreamCfg::new();
     cfg.set_width(width);
     cfg.set_height(height);

@@ -1,12 +1,14 @@
 <script lang="ts">
-  // Presentation only: Rust owns the keys.
+  // Presentation only: Rust owns the keys. Fine nudge is Cmd on macOS (macOS 15 rejects
+  // Option-only global shortcuts), Alt elsewhere.
+  const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 </script>
 
 <!-- Shown while the adjust-overlay shortcut keys are live (Rust unregisters them after 10 s idle). -->
 <div class="adjust-hint" role="status" aria-live="polite">
   <b>Adjust overlay</b>
   <span><kbd>←↑↓→</kbd> move</span>
-  <span><kbd>Alt</kbd>+<kbd>←↑↓→</kbd> nudge</span>
+  <span><kbd>{mac ? '⌘' : 'Alt'}</kbd>+<kbd>←↑↓→</kbd> nudge</span>
   <span><kbd>Shift</kbd>+<kbd>←↑↓→</kbd> resize</span>
   <span><kbd>+</kbd> <kbd>-</kbd> opacity</span>
   <span><kbd>[</kbd> <kbd>]</kbd> text size</span>
