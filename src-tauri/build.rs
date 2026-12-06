@@ -34,6 +34,7 @@ const COMMANDS: &[&str] = &[
     "show_context_menu",
     "get_image_bytes",
     "reorder_images",
+    "copy_text",
 ];
 
 fn main() {

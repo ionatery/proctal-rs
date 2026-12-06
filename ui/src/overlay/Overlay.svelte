@@ -74,7 +74,8 @@
       subscribe(store.apply),
       phase(store.applyPhase),
       levels(store.applyLevels),
-      // Paste works while the overlay has keyboard focus (the Ask box); drops work any time.
+      // Paste works in focus mode (the overlay has keyboard focus). Drops reach the overlay only
+      // in focus mode, and starting a drag in another app usually ends it, so paste or Capture.
       listenForImages((m) => (store.notice = m), (over) => (dropping = over), () => imageRoom(store.images.length)),
       installContextMenu(),
       // Text sizes and interface scale apply live whenever prefs are saved (either window, or adjust keys).
@@ -94,6 +95,9 @@
     window.addEventListener('proctal:nav', onNav);
     const onFocusMode = (e: Event) => void applyFocusMode((e as CustomEvent<{ active: boolean }>).detail.active);
     window.addEventListener('proctal:focus-mode', onFocusMode);
+    // Shortcuts can change in Settings; every prefs save sends `proctal:prefs`.
+    const refreshFocusKey = () => void getPrefs().then((p) => (focusKey = p.hotkeys.focus_overlay));
+    window.addEventListener('proctal:prefs', refreshFocusKey);
     void getPrefs().then((p) => {
       focusKey = p.hotkeys.focus_overlay;
       captionsOpen = p.show_captions;
@@ -112,6 +116,7 @@
     return () => {
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('proctal:focus-mode', onFocusMode);
+      window.removeEventListener('proctal:prefs', refreshFocusKey);
       window.removeEventListener('proctal:opacity', onOpacity);
       window.removeEventListener('proctal:adjust', onAdjust);
       window.removeEventListener('proctal:nav-mode', onNavMode);
@@ -278,7 +283,14 @@
   const speakerLabel = (s: string) => (s === 'Interviewer' ? 'Interviewer' : 'You');
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
+<svelte:window
+  onkeydown={(e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (store.notice && !askOpen) store.dismissNotice();
+    // Esc ends focus mode wherever the keyboard focus is (a button, a thumbnail, the answer).
+    if (focusMode) void setEditorFocus(false);
+  }}
+/>
 
 <main class="overlay glass" class:dropping class:adjusting class:focus-mode={focusMode} bind:this={mainEl} data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px">
   <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>

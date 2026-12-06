@@ -15,14 +15,20 @@
   let input: HTMLInputElement | undefined = $state();
 
   async function open() {
+    // Opening the box is a request to type: in the overlay that needs focus mode (from a
+    // click it is already on; from navigate mode's Enter it starts it).
     editing = true;
     await tick();
+    // After the field exists, so focus mode focuses this field rather than opening Ask.
+    if (overlay) await setEditorFocus(true);
     input?.focus();
   }
-  function close() {
+  /** Collapses the box. `finish` (Esc, Cancel, send) also ends overlay focus mode; a blur
+   *  (clicking another control) keeps it, so the overlay stays clickable. */
+  function close(finish = true) {
     editing = false;
     text = '';
-    if (overlay) void setEditorFocus(false);
+    if (overlay && finish) void setEditorFocus(false);
   }
   function send() {
     const t = text.trim();
@@ -50,11 +56,16 @@
         maxlength="500"
         placeholder="Ask a follow-up…"
         aria-label="Follow-up question"
-        onblur={() => !text.trim() && close()}
-        onkeydown={(e) => e.key === 'Escape' && close()}
+        onblur={() => !text.trim() && close(false)}
+        onkeydown={(e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            close();
+          }
+        }}
       />
       <button type="submit" class={primary} disabled={!text.trim()}>Send</button>
-      <button type="button" class={cls} onclick={close}>Cancel</button>
+      <button type="button" class={cls} onclick={() => close()}>Cancel</button>
     </form>
   {:else}
     <button type="button" class="fake" onclick={open}>Ask a follow-up…</button>

@@ -38,7 +38,7 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 - [ ] Onboarding: Connect (endpoint, models, key) → Test connection succeeds.
 - [ ] Permissions step: microphone meter moves when you speak; system audio meter moves when
       a video plays.
-- [ ] Shortcuts page shows F4 for "Type in the overlay", F5 for Capture and F6–F10, F12 for
+- [ ] Shortcuts page shows F4 for "Interact with the overlay", F5 for Capture and F6–F10, F12 for
       the rest; recording a bare F-key (e.g. F3) is accepted, and choosing a key already used
       by another row is flagged as a conflict.
 

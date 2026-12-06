@@ -451,26 +451,8 @@ impl Actor {
                 self.deferred_answer = None;
                 self.cancel();
             }
-            UserAction::AddImage(bytes) => {
-                if self.images.len() + self.pending_images >= images::MAX_IMAGES {
-                    return self.emit_error(ProctalError::Unsupported(format!(
-                        "You can attach up to {} images",
-                        images::MAX_IMAGES
-                    )));
-                }
-                self.pending_images += 1;
-                self.new_image = true;
-                let seq = self.next_image_seq;
-                self.next_image_seq += 1;
-                let (tx, epoch) = (self.tx.clone(), self.image_epoch);
-                tokio::task::spawn_blocking(move || {
-                    let _ = tx.send(Msg::ImageReady {
-                        epoch,
-                        seq,
-                        result: images::process_image(&bytes),
-                    });
-                });
-            }
+            UserAction::AddImage(bytes) => self.add_image(bytes, true),
+            UserAction::ReAddImage(bytes) => self.add_image(bytes, false),
             UserAction::RemoveImage { id } => {
                 self.images.retain(|(_, a, _)| a.id != id);
                 self.emit_images();
@@ -525,6 +507,31 @@ impl Actor {
                 }
             }
         }
+    }
+
+    /// Queues an image for decoding. `fresh` = a new screenshot or paste (it steers what the
+    /// answer shortcut answers); `false` for a reorder re-adding an image already attached.
+    fn add_image(&mut self, bytes: bytes::Bytes, fresh: bool) {
+        if self.images.len() + self.pending_images >= images::MAX_IMAGES {
+            return self.emit_error(ProctalError::Unsupported(format!(
+                "You can attach up to {} images",
+                images::MAX_IMAGES
+            )));
+        }
+        self.pending_images += 1;
+        if fresh {
+            self.new_image = true;
+        }
+        let seq = self.next_image_seq;
+        self.next_image_seq += 1;
+        let (tx, epoch) = (self.tx.clone(), self.image_epoch);
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(Msg::ImageReady {
+                epoch,
+                seq,
+                result: images::process_image(&bytes),
+            });
+        });
     }
 
     fn emit_images(&self) {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { openLink } from '../ipc';
+  import { copyText, openLink } from '../ipc';
   import { loadEnhancers, onEnhanced } from './enhance';
   import { StreamingMarkdown } from './stream';
   import './markdown.css';
@@ -57,14 +57,22 @@
     const copy = target?.closest<HTMLButtonElement>('button.code-copy');
     if (copy) {
       const code = copy.closest('.code-block')?.querySelector('pre code')?.textContent ?? '';
-      void navigator.clipboard?.writeText(code).then(() => {
-        copy.textContent = 'Copied';
-        copy.dataset.copied = '';
-        setTimeout(() => {
-          copy.textContent = 'Copy';
-          delete copy.dataset.copied;
-        }, 1600);
-      });
+      // Through Rust: the webview's clipboard refuses writes while the (non-activating)
+      // overlay has no focus, e.g. when Copy is pressed from navigate mode.
+      void copyText(code).then(
+        () => {
+          copy.textContent = 'Copied';
+          copy.dataset.copied = '';
+          setTimeout(() => {
+            copy.textContent = 'Copy';
+            delete copy.dataset.copied;
+          }, 1600);
+        },
+        () => {
+          copy.textContent = 'Copy failed';
+          setTimeout(() => (copy.textContent = 'Copy'), 1600);
+        },
+      );
       return;
     }
     const url = target?.closest<HTMLElement>('button.md-link')?.dataset.url;

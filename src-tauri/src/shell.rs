@@ -158,6 +158,30 @@ pub fn apply_screen_share_privacy(app: &AppHandle, on: bool) {
     win::set_capture_exclusion(&window, on);
 }
 
+/// Windows: hides Proctal's own windows from screen capture (`on`) around a screenshot, or puts
+/// back the normal state (the overlay follows `screen_share_privacy`, the main window is
+/// captured). Runs on the main thread and waits for it. macOS filters them in the capture.
+#[cfg(windows)]
+pub async fn exclude_own_windows_from_capture(app: &AppHandle, on: bool) {
+    let privacy = app
+        .try_state::<Arc<AppState>>()
+        .is_some_and(|s| s.prefs_snapshot().screen_share_privacy);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let app2 = app.clone();
+    let queued = app.run_on_main_thread(move || {
+        if let Some(w) = app2.get_webview_window(OVERLAY) {
+            win::set_capture_exclusion(&w, on || privacy);
+        }
+        if let Some(w) = app2.get_webview_window(MAIN) {
+            win::set_capture_exclusion(&w, on);
+        }
+        let _ = tx.send(());
+    });
+    if queued.is_ok() {
+        let _ = rx.await;
+    }
+}
+
 /// Makes the whole overlay window see-through (glass, text and panels together) at `value`
 /// (0.35..=1.0), so what is behind it shows through. Any thread; no focus or visibility change.
 pub fn apply_overlay_alpha(app: &AppHandle, value: f32) {
@@ -269,8 +293,13 @@ pub fn is_focus_mode() -> bool {
     EDITOR_FOCUS.load(Ordering::SeqCst)
 }
 
+/// The state the last request asked for, flipped on the calling thread so two quick presses
+/// of the shortcut never both read the same (not yet applied) state.
+static FOCUS_TARGET: AtomicBool = AtomicBool::new(false);
+
 pub fn toggle_focus_mode(app: &AppHandle) {
-    set_focus_mode(app, !is_focus_mode());
+    let on = !FOCUS_TARGET.fetch_xor(true, Ordering::SeqCst);
+    apply_focus_mode(app, on);
 }
 
 /// Tells the overlay page that focus mode started (it focuses a text field, opening Ask if
@@ -465,6 +494,11 @@ pub fn toggle_overlay(app: &AppHandle) {
 /// remembered window gets the foreground back if the overlay still has it. Transient, never
 /// saved. Ends navigate and adjust mode: their global Tab/Enter/arrow keys would eat typing.
 pub fn set_focus_mode(app: &AppHandle, on: bool) {
+    FOCUS_TARGET.store(on, Ordering::SeqCst);
+    apply_focus_mode(app, on);
+}
+
+fn apply_focus_mode(app: &AppHandle, on: bool) {
     if on {
         nav::exit(app);
         adjust::exit(app);
@@ -483,10 +517,7 @@ pub fn set_focus_mode(app: &AppHandle, on: bool) {
         // Windows: toggle WS_EX_NOACTIVATE directly; never tao's set_focusable (see create_all).
         #[cfg(windows)]
         if on {
-            PREV_FOREGROUND.store(
-                win::foreground_of_other_process().unwrap_or(0),
-                Ordering::SeqCst,
-            );
+            PREV_FOREGROUND.store(win::foreground_except(&w).unwrap_or(0), Ordering::SeqCst);
             win::refresh_ex_style(&w); // clickable
             win::set_no_activate(&w, false);
         } else {
@@ -621,11 +652,11 @@ mod win {
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindow,
-        SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
-        SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, LWA_ALPHA, MA_NOACTIVATE, SW_HIDE,
-        SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+        GetForegroundWindow, GetWindowLongPtrW, IsWindow, SetForegroundWindow,
+        SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW, ShowWindow,
+        GWL_EXSTYLE, LWA_ALPHA, MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
+        WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TRANSPARENT,
     };
 
     use super::EDITOR_FOCUS;
@@ -732,18 +763,13 @@ mod win {
         }
     }
 
-    /// The foreground window when it belongs to another process, as a raw handle.
-    pub fn foreground_of_other_process() -> Option<isize> {
-        // SAFETY: plain Win32 queries.
-        unsafe {
-            let h = GetForegroundWindow();
-            if h.0.is_null() {
-                return None;
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(h, Some(&mut pid));
-            (pid != std::process::id()).then_some(h.0 as isize)
-        }
+    /// The foreground window unless it is `w` itself (it may be Proctal's main window), as a
+    /// raw handle.
+    pub fn foreground_except(w: &WebviewWindow) -> Option<isize> {
+        let own = raw(w)?;
+        // SAFETY: plain Win32 query.
+        let h = unsafe { GetForegroundWindow() };
+        (!h.0.is_null() && h != own).then_some(h.0 as isize)
     }
 
     /// Gives the foreground back to `prev` (a handle from `foreground_of_other_process`), but
