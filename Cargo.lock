@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "proctal"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "percent-encoding",
  "proctal-core",
@@ -4014,7 +4014,7 @@ dependencies = [
 
 [[package]]
 name = "proctal-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "proctal-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",

@@ -12,7 +12,7 @@ Built with Rust, Tauri 2 and Svelte 5. Windows and macOS (14.2+) from one codeba
 Bring your own Azure OpenAI or OpenAI key; keys stay in the OS keychain and all
 network calls are made from Rust.
 
-Status: early development (v0.1.0). Windows is tested end to end; the macOS build
+Status: early development (v0.2.0). Windows is tested end to end; the macOS build
 has not been verified on hardware yet ([scripts/mac-try.md](scripts/mac-try.md)).
 
 ## Keyboard shortcuts
