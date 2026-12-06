@@ -108,7 +108,7 @@
         <button class="btn ghost" type="button" onclick={toggleCheck}>{listening ? 'Stop checking levels' : 'Check levels'}</button>
       </div>
       {#if mac}
-        <p class="blurb">If F6–F12 control media or volume, hold Fn or Globe while pressing the shortcut. To use them directly, turn on standard function keys in System Settings → Keyboard → Keyboard Shortcuts → Function Keys.</p>
+        <p class="blurb">If F5–F12 control media or volume, hold Fn or Globe while pressing the shortcut. To use them directly, turn on standard function keys in System Settings → Keyboard → Keyboard Shortcuts → Function Keys.</p>
       {:else}
         <p class="blurb">On many laptops the F-keys control brightness or volume; press Fn with the key, or turn on Fn Lock (often Fn+Esc).</p>
       {/if}

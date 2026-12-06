@@ -17,8 +17,8 @@ has not been verified on hardware yet ([scripts/mac-try.md](scripts/mac-try.md))
 
 ## Keyboard shortcuts
 
-Proctal works fully from the keyboard. Default global shortcuts (same on Windows and
-macOS; change them under Settings → Shortcuts):
+Proctal works fully from the keyboard. Default global shortcuts (change them under
+Settings → Shortcuts):
 
 | Key | Action |
 | --- | --- |
@@ -27,11 +27,11 @@ macOS; change them under Settings → Shortcuts):
 | F8 | Show or hide the overlay |
 | F9 | Start or stop listening |
 | F10 | Answer: uses the latest spoken question together with any attached screenshots |
-| F11 | Capture the display the pointer is on and attach it (up to 6 screenshots) |
+| F11 (Windows), F5 (macOS) | Capture the display the pointer is on and attach it (up to 6 screenshots). macOS keeps F11 for Show Desktop |
 | F12 | Start a practice session (macOS only; Windows reserves F12, so it is unbound there) |
 
 Global shortcuts take the key from every other app while Proctal runs (for example F11
-no longer toggles browser full screen). The navigate and adjust keys (Tab, Enter, arrows,
+on Windows no longer toggles browser full screen). The navigate and adjust keys (Tab, Enter, arrows,
 and so on) are taken only while those modes are on, and are released after 20 s (navigate)
 or 10 s (adjust) without a key press. On laptops whose F-keys control brightness or
 volume, hold Fn (or turn on Fn Lock on Windows, or "Use F1, F2, etc. keys as standard

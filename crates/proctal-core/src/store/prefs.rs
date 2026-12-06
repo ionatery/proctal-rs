@@ -103,6 +103,8 @@ fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
             // Unbound in schema 1 on both platforms; the new default binds it on macOS only.
             "practice" => current.is_none(),
             "navigate_overlay" => false,
+            // Schema 1 on macOS shipped F11 for capture, which macOS reserves for Show Desktop.
+            "capture" if cfg!(target_os = "macos") && current.as_deref() == Some("F11") => true,
             _ => current.as_deref() == previous_default(id),
         };
         let target = hotkey_ref(&new, id).clone();
@@ -282,7 +284,18 @@ mod tests {
         );
         assert_eq!(p.hotkeys.answer.as_deref(), Some("F8"));
         assert_eq!(p.hotkeys.listen.as_deref(), Some("F9"));
-        assert_eq!(p.hotkeys.capture.as_deref(), Some("F11"));
+        assert_eq!(p.hotkeys.capture, HotkeyMap::default().capture);
+    }
+
+    #[test]
+    fn macos_schema_one_f11_capture_moves_off_show_desktop() {
+        let p = load_json(r#"{"schema_version":1,"hotkeys":{"capture":"F11"}}"#);
+        let want = if cfg!(target_os = "macos") {
+            "F5"
+        } else {
+            "F11"
+        };
+        assert_eq!(p.hotkeys.capture.as_deref(), Some(want));
     }
 
     #[test]

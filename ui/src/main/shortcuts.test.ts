@@ -17,7 +17,7 @@ it('maps the Windows key to Super and arrows to Up/Down', () => {
 });
 
 it('records a bare function key on macOS and Windows', () => {
-  for (const key of ['F6', 'F7', 'F8', 'F9', 'F10', 'F11']) {
+  for (const key of ['F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11']) {
     expect(captureAccelerator(ev(key), true)).toEqual({ ok: true, accelerator: key });
     expect(captureAccelerator(ev(key), false)).toEqual({ ok: true, accelerator: key });
   }

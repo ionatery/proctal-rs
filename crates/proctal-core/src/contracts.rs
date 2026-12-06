@@ -182,7 +182,15 @@ impl Default for HotkeyMap {
             show_hide: Some("F8".into()),
             listen: Some("F9".into()),
             answer: Some("F10".into()),
-            capture: Some("F11".into()),
+            // macOS binds F11 to Show Desktop (Mission Control), which wins over app shortcuts.
+            capture: Some(
+                if cfg!(target_os = "macos") {
+                    "F5"
+                } else {
+                    "F11"
+                }
+                .into(),
+            ),
             // Windows reserves F12 for the debugger: RegisterHotKey must not use it.
             practice: cfg!(target_os = "macos").then(|| "F12".to_owned()),
         }
