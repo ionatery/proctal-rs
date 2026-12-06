@@ -16,6 +16,13 @@ it('maps the Windows key to Super and arrows to Up/Down', () => {
   expect(captureAccelerator(ev('ArrowUp', { metaKey: true }), false)).toEqual({ ok: true, accelerator: 'Super+Up' });
 });
 
+it('records a bare function key on macOS and keeps the Windows modifier requirement', () => {
+  for (const key of ['F8', 'F9', 'F10', 'F11', 'F12']) {
+    expect(captureAccelerator(ev(key), true)).toEqual({ ok: true, accelerator: key });
+    expect(captureAccelerator(ev(key), false).ok).toBe(false);
+  }
+});
+
 it('rejects Option/Alt-only combinations and unmodified keys', () => {
   for (const mac of [true, false]) {
     expect(captureAccelerator(ev('KeyL', { altKey: true }), mac).ok).toBe(false);

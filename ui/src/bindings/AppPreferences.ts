@@ -62,4 +62,9 @@ practice_follow_ups: boolean,
 /**
  * Interpret spoken maths in transcripts ("x squared over two") as LaTeX.
  */
-spoken_math: boolean, hotkeys: HotkeyMap, };
+spoken_math: boolean, hotkeys: HotkeyMap, 
+/**
+ * Hides the overlay from screen capture and screen sharing (macOS `sharingType` none,
+ * Windows `WDA_EXCLUDEFROMCAPTURE`). Off by default.
+ */
+screen_share_privacy: boolean, };

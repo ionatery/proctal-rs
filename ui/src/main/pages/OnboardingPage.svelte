@@ -10,6 +10,7 @@
 
   const STEPS = ['Connect', 'Add context', 'Permissions'] as const;
   let step = $state(0);
+  const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
   // ---- Permissions with live checks ----
   const PERMS: { id: Permission; label: string; hint: string; meter?: 'candidate' | 'interviewer'; optional?: boolean }[] = [
@@ -106,6 +107,9 @@
       <div class="actions">
         <button class="btn ghost" type="button" onclick={toggleCheck}>{listening ? 'Stop checking levels' : 'Check levels'}</button>
       </div>
+      {#if mac}
+        <p class="blurb">If F8–F12 control media or volume, hold Fn or Globe while pressing the shortcut. To use them directly, turn on standard function keys in System Settings → Keyboard → Keyboard Shortcuts → Function Keys.</p>
+      {/if}
     {/if}
 
     <div class="nav">

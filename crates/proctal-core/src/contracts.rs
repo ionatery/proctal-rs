@@ -153,7 +153,7 @@ pub enum ResponseStructure {
     Star,
 }
 
-/// Global shortcuts (max 5, PLAN §2). Tauri accelerator strings, e.g. "CmdOrCtrl+Shift+Space".
+/// Global shortcuts as Tauri accelerator strings, e.g. "CmdOrCtrl+Shift+Space".
 /// `None` = unbound.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -171,12 +171,23 @@ pub struct HotkeyMap {
 
 impl Default for HotkeyMap {
     fn default() -> Self {
+        let (show_hide, listen, answer, capture, practice) = if cfg!(target_os = "macos") {
+            ("F8", "F9", "F10", "F11", Some("F12"))
+        } else {
+            (
+                "CmdOrCtrl+Shift+Space",
+                "CmdOrCtrl+Shift+F8",
+                "CmdOrCtrl+Shift+Enter",
+                "CmdOrCtrl+Shift+S",
+                None,
+            )
+        };
         Self {
-            show_hide: Some("CmdOrCtrl+Shift+Space".into()),
-            listen: Some("CmdOrCtrl+Shift+F8".into()),
-            answer: Some("CmdOrCtrl+Shift+Enter".into()),
-            capture: Some("CmdOrCtrl+Shift+S".into()),
-            practice: None,
+            show_hide: Some(show_hide.into()),
+            listen: Some(listen.into()),
+            answer: Some(answer.into()),
+            capture: Some(capture.into()),
+            practice: practice.map(str::to_owned),
             adjust_overlay: Some("CmdOrCtrl+Shift+M".into()),
         }
     }
@@ -241,6 +252,9 @@ pub struct AppPreferences {
     /// Interpret spoken maths in transcripts ("x squared over two") as LaTeX.
     pub spoken_math: bool,
     pub hotkeys: HotkeyMap,
+    /// Hides the overlay from screen capture and screen sharing (macOS `sharingType` none,
+    /// Windows `WDA_EXCLUDEFROMCAPTURE`). Off by default.
+    pub screen_share_privacy: bool,
 }
 
 impl Default for AppPreferences {
@@ -275,6 +289,7 @@ impl Default for AppPreferences {
             practice_follow_ups: true,
             spoken_math: true,
             hotkeys: HotkeyMap::default(),
+            screen_share_privacy: false,
         }
     }
 }

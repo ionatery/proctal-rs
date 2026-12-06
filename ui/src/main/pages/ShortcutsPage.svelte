@@ -110,7 +110,11 @@
   <button class="btn" type="button" disabled={!dirty || blocked || saving} onclick={save}>{saving ? 'Saving…' : 'Save shortcuts'}</button>
   {#if blocked}<span class="status" data-err>Fix the conflicts to save.</span>{/if}
 </div>
-<p class="hint">Shortcuts need Command or Control. Option or Alt alone isn’t allowed because it types characters.</p>
+{#if mac}
+  <p class="hint">Use a function key by itself or include Command or Control in the shortcut.</p>
+{:else}
+  <p class="hint">Include Control or the Windows key. Alt alone can type characters.</p>
+{/if}
 
 <style>
   .capture { min-width: 150px; padding: 5px var(--s3); border-radius: var(--r-control); border: var(--hair) solid var(--hairline-strong); background: var(--surface); text-align: center; }

@@ -58,6 +58,7 @@
 
 <section class="card list">
   <Toggle label="Show captions" hint="Live captions in the overlay." on={prefs.show_captions} change={(v) => patch({ show_captions: v })} />
+  <Toggle label="Hide from screen sharing" hint="Hide the overlay from screen capture and screen sharing where your system supports it. Takes effect straight away." on={prefs.screen_share_privacy} change={(v) => patch({ screen_share_privacy: v })} />
 </section>
 
 <style>

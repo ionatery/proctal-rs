@@ -5,6 +5,7 @@ export type KeyInput = Pick<KeyboardEvent, 'code' | 'key' | 'ctrlKey' | 'metaKey
 type Captured = { ok: true; accelerator: string } | { ok: false; reason: string } | { ok: 'pending' } | { ok: 'cancel' };
 
 const MODIFIER_CODES = /^(Control|Shift|Alt|Meta|OS)(Left|Right)?$/;
+const FUNCTION_CODE = /^F([1-9]|1[0-9]|2[0-4])$/;
 
 const NAMED: Record<string, string> = {
   Space: 'Space', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert',
@@ -17,7 +18,7 @@ const NAMED: Record<string, string> = {
 function keyName(code: string): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
-  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  if (FUNCTION_CODE.test(code)) return code;
   return NAMED[code] ?? null;
 }
 
@@ -34,6 +35,7 @@ export function captureAccelerator(e: KeyInput, mac: boolean): Captured {
   if (!mac && e.metaKey) parts.push('Super');
   if (e.altKey) parts.push('Alt');
   if (e.shiftKey) parts.push('Shift');
+  if (mac && parts.length === 0 && FUNCTION_CODE.test(key)) return { ok: true, accelerator: key };
   // Option/Alt (with or without Shift) types characters on macOS and AltGr on Windows: it needs a real modifier too.
   const strong = primary || (mac ? e.ctrlKey : e.metaKey);
   if (!strong) {

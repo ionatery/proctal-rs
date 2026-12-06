@@ -27,7 +27,6 @@ has not been verified on hardware yet ([scripts/mac-try.md](scripts/mac-try.md))
 - `ui/`: the Svelte 5 + TypeScript + Vite frontend.
 - `.github/workflows/`: `ci.yml` (tests and test builds on every push) and
   `release.yml` (draft release with Windows and macOS builds on a `v*` tag).
-- `PLAN.md`: architecture, decisions and the decision log.
 
 ## Prerequisites
 

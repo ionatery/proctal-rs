@@ -74,6 +74,7 @@ pub fn set_prefs(app: AppHandle, state: S<'_>, prefs: AppPreferences) -> Res<()>
         }
     }
     let saved = state.save_prefs(prefs).map_err(msg)?;
+    shell::apply_screen_share_privacy(&app, saved.screen_share_privacy);
     shell::notify_prefs(&app, &saved);
     Ok(())
 }

@@ -269,6 +269,7 @@ let prefs: AppPreferences = {
   practice_follow_ups: true,
   spoken_math: true,
   hotkeys: { show_hide: 'CmdOrCtrl+Shift+Space', listen: null, answer: null, capture: null, practice: null, adjust_overlay: 'CmdOrCtrl+Shift+M' },
+  screen_share_privacy: false,
 };
 const secrets = new Map<string, string>();
 

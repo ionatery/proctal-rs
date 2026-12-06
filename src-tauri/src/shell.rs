@@ -6,8 +6,8 @@
 //! "visible, not focusable" forever and we never call tao's show/hide/set_focusable on the
 //! overlay: a tao style diff while its flags disagree with reality strips WS_VISIBLE. We
 //! toggle WS_EX_NOACTIVATE and visibility with raw Win32 calls, never call `set_focus` on
-//! show, and never use
-//! content protection or display affinity: the overlay is visible to screen capture.
+//! show. Screen-capture exclusion (`screen_share_privacy`) is opt-in and changes only the
+//! overlay's capture affinity, never its style, visibility or focus.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,6 +131,24 @@ fn eval_all(app: &AppHandle, js: &str) {
             let _ = w.eval(js);
         }
     }
+}
+
+/// Applies the `screen_share_privacy` preference to the overlay: excluded from screen capture
+/// when on, captured normally when off. Safe to call while the overlay is hidden.
+pub fn apply_screen_share_privacy(app: &AppHandle, on: bool) {
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_variables))]
+    let Some(window) = app.get_webview_window(OVERLAY) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        // Tauri maps this to NSWindow.sharingType: `.none` when on, `.readOnly` when off.
+        if let Err(e) = window.set_content_protected(on) {
+            tracing::warn!(error = %e, "couldn't apply the screen share privacy preference");
+        }
+    }
+    #[cfg(windows)]
+    win::set_capture_exclusion(&window, on);
 }
 
 /// Live-previews (and, with `save`, stores) the overlay opacity in every window.
@@ -487,9 +505,9 @@ mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE,
-        MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WM_MOUSEACTIVATE, WM_NCDESTROY,
-        WS_EX_NOACTIVATE,
+        GetWindowLongPtrW, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW,
+        ShowWindow, GWL_EXSTYLE, MA_NOACTIVATE, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
+        WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY, WS_EX_NOACTIVATE,
     };
 
     use super::EDITOR_FOCUS;
@@ -543,6 +561,17 @@ mod win {
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
+        }
+    }
+
+    /// Excludes the window from screen capture (`WDA_EXCLUDEFROMCAPTURE`) or restores normal
+    /// capture (`WDA_NONE`). Affects capture only; no style, visibility or focus change.
+    pub fn set_capture_exclusion(w: &WebviewWindow, on: bool) {
+        let Some(hwnd) = raw(w) else { return };
+        let affinity = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+        // SAFETY: valid HWND of a live top-level window owned by this process; any thread may call it.
+        if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, affinity) } {
+            tracing::warn!(error = %e, "SetWindowDisplayAffinity failed");
         }
     }
 

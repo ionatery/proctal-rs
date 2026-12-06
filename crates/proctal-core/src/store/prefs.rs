@@ -100,6 +100,7 @@ mod tests {
             response_structure: ResponseStructure::Star,
             custom_instructions: "Use Rust.".into(),
             save_history: true,
+            screen_share_privacy: true,
             ..AppPreferences::default()
         };
         s.save(&p).unwrap();
@@ -128,6 +129,7 @@ mod tests {
         assert_eq!(p.schema_version, PREFS_SCHEMA_VERSION);
         assert_eq!(p.response_structure, ResponseStructure::Structured);
         assert!(p.mic_enabled && !p.save_history);
+        assert!(!p.screen_share_privacy);
     }
 
     #[test]

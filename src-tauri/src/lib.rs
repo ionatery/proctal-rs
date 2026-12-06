@@ -76,8 +76,10 @@ pub fn run() {
             app.manage(state.clone());
 
             shell::create_all(app.handle(), state.reduce_transparency())?;
-            shell::restore_overlay_bounds(app.handle(), state.prefs_snapshot().overlay_bounds);
-            if let Err(e) = hotkeys::apply(app.handle(), &state.prefs_snapshot().hotkeys) {
+            let prefs = state.prefs_snapshot();
+            shell::apply_screen_share_privacy(app.handle(), prefs.screen_share_privacy);
+            shell::restore_overlay_bounds(app.handle(), prefs.overlay_bounds);
+            if let Err(e) = hotkeys::apply(app.handle(), &prefs.hotkeys) {
                 tracing::warn!(error = %e, "hotkeys not fully registered");
             }
 
