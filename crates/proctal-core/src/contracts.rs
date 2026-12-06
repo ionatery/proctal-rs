@@ -292,7 +292,8 @@ impl Default for AppPreferences {
             save_history: false,
             auto_answer: false,
             show_captions: true,
-            overlay_opacity: 0.96,
+            // See-through by default; the overlay is also click-through until focus mode.
+            overlay_opacity: 0.85,
             overlay_bounds: None,
             suggest_follow_ups: true,
             practice_follow_ups: true,

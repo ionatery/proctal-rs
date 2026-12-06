@@ -55,15 +55,15 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 
 - [ ] Turn off Screen Recording for Proctal, press F5: a clear message appears (no crash).
       Turn it back on and relaunch Proctal before continuing.
-- [ ] Click Ask in the overlay: the box opens and says "Press F4 to type here"; typing still
-      goes into TextEdit. Click and drag the overlay's top bar and resize an edge: TextEdit
-      stays the frontmost app (menu bar still says TextEdit) and keeps its cursor.
+- [ ] Click on the overlay: the click goes to the window underneath (the overlay is
+      click-through), and TextEdit stays the frontmost app.
 
 **Focus mode (F4)**
-- [ ] F4: the overlay gets an orange outline, the Ask box opens and takes typing, while the
-      menu bar still says TextEdit.
+- [ ] F4: the overlay gets an orange outline, becomes clickable (buttons work, the top bar
+      drags it, edges resize it), and the Ask box opens and takes typing, while the menu bar
+      still says TextEdit.
 - [ ] Enter sends the question and ends focus mode; typing goes to TextEdit again.
-- [ ] F4, then Esc: the mode ends. F4 twice: on, then off.
+- [ ] F4, then Esc: the mode ends and clicks pass through again. F4 twice: on, then off.
 - [ ] With a practice follow-up box open, F4 types into that box instead.
 - [ ] In focus mode press F6 or F7: focus mode ends and that mode starts.
 - [ ] Quit and reopen Proctal: focus mode is off (only the F4 key itself is saved).

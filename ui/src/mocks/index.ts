@@ -263,7 +263,7 @@ let prefs: AppPreferences = {
   save_history: true,
   auto_answer: false,
   show_captions: true,
-  overlay_opacity: 0.96,
+  overlay_opacity: 0.85,
   overlay_bounds: null,
   suggest_follow_ups: true,
   practice_follow_ups: true,

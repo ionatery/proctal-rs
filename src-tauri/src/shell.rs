@@ -1,11 +1,12 @@
 //! Window creation and overlay behaviour.
 //!
 //! Windows overlay: `focusable(false)` (tao maps it to WS_EX_NOACTIVATE), a subclass that
-//! answers WM_MOUSEACTIVATE with MA_NOACTIVATE, and `SW_SHOWNOACTIVATE`. Showing, clicking,
-//! dragging, resizing and adjust mode never activate it. It takes keyboard focus only in
-//! "overlay focus mode" (the `focus_overlay` shortcut, or Enter on Ask in navigate mode), which
-//! is transient: it ends on the shortcut, Esc, sending a question, hiding the overlay, or the
-//! user switching to another app, and is never saved. macOS: a non-activating NSPanel that may
+//! answers WM_MOUSEACTIVATE with MA_NOACTIVATE, and `SW_SHOWNOACTIVATE`. By default the
+//! overlay is click-through (the mouse reaches the window underneath) and see-through, and
+//! showing it or adjust mode never activates it. It becomes clickable and takes keyboard focus
+//! only in "overlay focus mode" (the `focus_overlay` shortcut, or Enter on Ask in navigate
+//! mode), which is transient: it ends on the shortcut, Esc, sending a question, hiding the
+//! overlay, or the user switching to another app, and is never saved. macOS: a non-activating NSPanel that may
 //! become key only in focus mode, so the user's app stays frontmost even while typing. Windows
 //! has no such thing: typing needs the foreground, so focus mode takes it and gives it back to
 //! the previous app when the mode ends. After creation, tao's flags say
@@ -414,7 +415,7 @@ pub fn show_overlay(app: &AppHandle) {
         #[cfg(windows)]
         {
             win::show_no_activate(&w);
-            // Re-assert the alpha in case a tao style diff dropped WS_EX_LAYERED.
+            // Re-assert alpha and click-through in case a tao style diff dropped them.
             if let Some(state) = app2.try_state::<Arc<AppState>>() {
                 win::set_alpha(&w, state.prefs_snapshot().overlay_opacity);
             }
@@ -486,10 +487,17 @@ pub fn set_focus_mode(app: &AppHandle, on: bool) {
                 win::foreground_of_other_process().unwrap_or(0),
                 Ordering::SeqCst,
             );
+            win::refresh_ex_style(&w); // clickable
             win::set_no_activate(&w, false);
         } else {
             win::set_no_activate(&w, true);
+            win::refresh_ex_style(&w); // click-through again
             win::restore_foreground(&w, PREV_FOREGROUND.swap(0, Ordering::SeqCst));
+        }
+        // macOS: NSWindow.ignoresMouseEvents (no style diff involved there).
+        #[cfg(target_os = "macos")]
+        if let Err(e) = w.set_ignore_cursor_events(!on) {
+            tracing::warn!(error = %e, "set_ignore_cursor_events failed");
         }
         // macOS: canBecomeKey toggle (Spotlight pattern); never set_focus or activation.
         #[cfg(target_os = "macos")]
@@ -561,6 +569,10 @@ mod mac {
         );
         panel.set_hides_on_deactivate(false);
         panel.set_becomes_key_only_if_needed(true);
+        // Click-through until focus mode (see `set_focus_mode`).
+        if let Err(e) = w.set_ignore_cursor_events(true) {
+            tracing::warn!(error = %e, "set_ignore_cursor_events failed");
+        }
         panel.hide();
     }
 
@@ -603,7 +615,7 @@ mod mac {
 #[cfg(windows)]
 mod win {
     use std::ffi::c_void;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicU8, Ordering};
 
     use tauri::WebviewWindow;
     use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -613,7 +625,7 @@ mod win {
         SetForegroundWindow, SetLayeredWindowAttributes, SetWindowDisplayAffinity,
         SetWindowLongPtrW, ShowWindow, GWL_EXSTYLE, LWA_ALPHA, MA_NOACTIVATE, SW_HIDE,
         SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOUSEACTIVATE, WM_NCDESTROY,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
     };
 
     use super::EDITOR_FOCUS;
@@ -681,28 +693,41 @@ mod win {
         }
     }
 
+    /// The overlay's alpha, 0..=255 (set by `set_alpha`).
+    static ALPHA: AtomicU8 = AtomicU8::new(u8::MAX);
+
     /// Whole-window alpha: WS_EX_LAYERED + LWA_ALPHA (works with WebView2 and the DWM glass).
-    /// At full opacity the layered style is removed so the window composes normally again.
-    /// Raw style edit, like `set_no_activate`: never through tao's style diff.
     pub fn set_alpha(w: &WebviewWindow, value: f32) {
+        ALPHA.store(
+            (value.clamp(0.0, 1.0) * 255.0).round() as u8,
+            Ordering::SeqCst,
+        );
+        refresh_ex_style(w);
+    }
+
+    /// Applies the alpha and click-through state: outside focus mode the overlay is
+    /// WS_EX_TRANSPARENT (mouse input goes to the window underneath, which needs WS_EX_LAYERED
+    /// too). The layered style is dropped only when fully opaque and clickable, so the window
+    /// then composes normally. Raw style edit, like `set_no_activate`: never tao's style diff.
+    pub fn refresh_ex_style(w: &WebviewWindow) {
         let Some(hwnd) = raw(w) else { return };
-        let alpha = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-        // SAFETY: valid HWND of a live top-level window; main thread; read-modify-write of
-        // one extended-style bit, then the layered attributes of that same window.
+        let alpha = ALPHA.load(Ordering::SeqCst);
+        let click_through = !EDITOR_FOCUS.load(Ordering::SeqCst);
+        let layered = alpha < u8::MAX || click_through;
+        // SAFETY: valid HWND of a live top-level window; main thread; read-modify-write of two
+        // extended-style bits, then the layered attributes of that same window.
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            let bit = WS_EX_LAYERED.0 as isize;
-            if alpha == u8::MAX {
-                if ex & bit != 0 {
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !bit);
+            let (lb, tb) = (WS_EX_LAYERED.0 as isize, WS_EX_TRANSPARENT.0 as isize);
+            let mut new = if layered { ex | lb } else { ex & !lb };
+            new = if click_through { new | tb } else { new & !tb };
+            if new != ex {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new);
+            }
+            if layered {
+                if let Err(e) = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA) {
+                    tracing::warn!(error = %e, "SetLayeredWindowAttributes failed");
                 }
-                return;
-            }
-            if ex & bit == 0 {
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | bit);
-            }
-            if let Err(e) = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA) {
-                tracing::warn!(error = %e, "SetLayeredWindowAttributes failed");
             }
         }
     }
