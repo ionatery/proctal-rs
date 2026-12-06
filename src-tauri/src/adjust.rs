@@ -30,7 +30,7 @@ pub enum Dir {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cmd {
-    /// `true` = fine nudge (Alt held).
+    /// `true` = fine nudge (Alt held; Cmd on macOS).
     Move(Dir, bool),
     Resize(Dir),
     Opacity(i8),
@@ -39,16 +39,28 @@ pub enum Cmd {
     Exit,
 }
 
+/// Fine-nudge modifier. macOS 15 refuses global hotkeys whose only modifier is Option, and
+/// Ctrl+arrows switch Spaces there, so macOS uses Cmd.
+macro_rules! nudge {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("Cmd+", $key)
+        } else {
+            concat!("Alt+", $key)
+        }
+    };
+}
+
 /// Every accelerator registered while the mode is active.
 pub const KEYS: &[(&str, Cmd)] = &[
     ("Left", Cmd::Move(Dir::Left, false)),
     ("Right", Cmd::Move(Dir::Right, false)),
     ("Up", Cmd::Move(Dir::Up, false)),
     ("Down", Cmd::Move(Dir::Down, false)),
-    ("Alt+Left", Cmd::Move(Dir::Left, true)),
-    ("Alt+Right", Cmd::Move(Dir::Right, true)),
-    ("Alt+Up", Cmd::Move(Dir::Up, true)),
-    ("Alt+Down", Cmd::Move(Dir::Down, true)),
+    (nudge!("Left"), Cmd::Move(Dir::Left, true)),
+    (nudge!("Right"), Cmd::Move(Dir::Right, true)),
+    (nudge!("Up"), Cmd::Move(Dir::Up, true)),
+    (nudge!("Down"), Cmd::Move(Dir::Down, true)),
     ("Shift+Left", Cmd::Resize(Dir::Left)),
     ("Shift+Right", Cmd::Resize(Dir::Right)),
     ("Shift+Up", Cmd::Resize(Dir::Up)),

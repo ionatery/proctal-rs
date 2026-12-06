@@ -42,12 +42,18 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 **Global shortcuts (with TextEdit focused the whole time)**
 - [ ] F8 hides and shows the overlay; TextEdit keeps the cursor and you can keep typing.
 - [ ] F9 starts listening (captions appear for a video's speech), F9 again stops.
-- [ ] F5 attaches a screenshot of the display the pointer is on ("1 of 6" under captions).
+- [ ] F5 attaches a screenshot; open it (click the thumbnail): colours look right (no
+      red/blue swap) and the Proctal overlay is NOT in it of the display the pointer is on ("1 of 6" under captions).
 - [ ] F10 with only a screenshot: answer explains the screenshot.
 - [ ] Play a video asking a question, then F5 and F10 quickly: the answer addresses the
       spoken question and uses the screenshot.
 - [ ] F10 with nothing heard and no screenshot: "nothing to answer" style notice.
 - [ ] F12 starts a practice session.
+
+- [ ] Turn off Screen Recording for Proctal, press F5: a clear message appears (no crash).
+      Turn it back on and relaunch Proctal before continuing.
+- [ ] Click Ask in the overlay and type: text goes into the box while TextEdit stays the
+      frontmost app (menu bar still says TextEdit).
 
 **Navigate mode (F6)**
 - [ ] F6: a "Navigate overlay" hint appears and Answer is outlined.
@@ -56,12 +62,14 @@ Tick each line; anything that fails, note what you pressed and what you saw.
       outlined; Enter on "Remove images" clears screenshots.
 - [ ] With a long answer, ↑ ↓ PgUp PgDn Home End scroll it.
 - [ ] Esc removes the hint; Tab in TextEdit works normally again.
+- [ ] Holding Tab or PageDown moves only one step per press (macOS does not repeat global
+      shortcuts); tapping repeatedly works.
 - [ ] Leave navigate mode idle 20 s: the hint disappears by itself.
 - [ ] Enter on Ask: the typing box opens and takes typing (navigate mode ends).
 - [ ] The whole time, TextEdit stays the active app (its title bar stays highlighted).
 
 **Adjust mode (F7)**
-- [ ] Arrows move the overlay, Option+arrows nudge, Shift+arrows resize, + / − change
+- [ ] Arrows move the overlay, Cmd+arrows nudge, Shift+arrows resize, + / − change
       opacity, [ / ] change text size, Esc finishes. Position is kept after relaunch.
 
 **Hide from screen sharing**
@@ -69,6 +77,14 @@ Tick each line; anything that fails, note what you pressed and what you saw.
       (Cmd+Shift+3) or start a QuickTime screen recording or a Zoom/Meet screen share:
       the overlay is missing from the result while still visible on your screen.
 - [ ] Turn it off: the overlay appears in a new screenshot again.
+- [ ] Note your macOS version with the result: newer macOS releases may ignore this setting
+      for some capture apps.
+
+**Other macOS checks**
+- [ ] Close the main window, click the Dock icon: the main window comes back.
+- [ ] Settings → Audio, "open settings" for system audio opens Privacy & Security → Audio
+      Capture (on 14.2/14.3, the Privacy & Security page).
+- [ ] With two displays, F5 captures the display the pointer is on.
 
 **Upgrade from an older build (only if you had one installed)**
 - [ ] Shortcuts left on the old defaults (Cmd+Shift+…) now show as F-keys; any you had
