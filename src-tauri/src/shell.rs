@@ -213,7 +213,9 @@ pub fn notify_nav_mode(app: &AppHandle, active: bool) {
 /// `cmd` must be one of the fixed names from `nav::Cmd::name`.
 pub fn notify_nav(app: &AppHandle, cmd: &str) {
     if let Some(w) = app.get_webview_window(OVERLAY) {
-        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('proctal:nav',{{detail:{{cmd:'{cmd}'}}}}))"));
+        let _ = w.eval(format!(
+            "window.dispatchEvent(new CustomEvent('proctal:nav',{{detail:{{cmd:'{cmd}'}}}}))"
+        ));
     }
 }
 

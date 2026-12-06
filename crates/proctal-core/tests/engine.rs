@@ -1356,7 +1356,10 @@ async fn answer_during_image_decode_waits_for_the_image() {
         .position(|e| matches!(e, EngineEvent::Images(t) if t.len() == 1))
         .expect("image became ready");
     let (start_at, q) = started(&ev).unwrap();
-    assert!(images_at < start_at, "answer must start after the image is ready");
+    assert!(
+        images_at < start_at,
+        "answer must start after the image is ready"
+    );
     assert!(q.starts_with("Explain what this shows"));
     assert_eq!(h.answers.request(0).images.len(), 1);
 }
@@ -1393,7 +1396,10 @@ async fn practice_started_while_an_answer_waits_for_an_image_drops_the_answer() 
     h.settle(2000).await;
     tokio::task::yield_now().await;
     let ev = h.drain();
-    assert!(started(&ev).is_none(), "the live answer must not fire inside practice");
+    assert!(
+        started(&ev).is_none(),
+        "the live answer must not fire inside practice"
+    );
     assert!(
         h.answers.request(0).images.is_empty(),
         "only the practice question request may be sent"

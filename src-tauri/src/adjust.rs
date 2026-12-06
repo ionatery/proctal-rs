@@ -11,8 +11,8 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::geometry::{Rect, MIN_H, MIN_W};
-use crate::{nav, shell};
 use crate::state::AppState;
+use crate::{nav, shell};
 
 const STEP: f64 = 20.0;
 const NUDGE: f64 = 2.0;

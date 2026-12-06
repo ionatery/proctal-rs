@@ -209,7 +209,9 @@ mod tests {
     #[test]
     fn forwarded_commands_have_distinct_page_names() {
         let names: Vec<_> = KEYS.iter().filter_map(|(_, c)| c.name()).collect();
-        for n in ["next", "prev", "activate", "up", "down", "pageup", "pagedown", "home", "end"] {
+        for n in [
+            "next", "prev", "activate", "up", "down", "pageup", "pagedown", "home", "end",
+        ] {
             assert!(names.contains(&n), "{n}");
         }
         assert_eq!(Cmd::Exit.name(), None);

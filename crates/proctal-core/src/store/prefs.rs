@@ -112,7 +112,9 @@ fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
         }
     }
     for (id, old) in migrated {
-        let Some(value) = hotkey_ref(h, id).clone() else { continue };
+        let Some(value) = hotkey_ref(h, id).clone() else {
+            continue;
+        };
         let clash = HOTKEY_IDS.iter().any(|other| {
             *other != id
                 && hotkey_ref(h, other)
@@ -274,7 +276,10 @@ mod tests {
         let p = load_json(
             r#"{"schema_version":1,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":"CmdOrCtrl+Shift+F8","answer":"F8","capture":"CmdOrCtrl+Shift+S","practice":null,"adjust_overlay":"CmdOrCtrl+Shift+M"}}"#,
         );
-        assert_eq!(p.hotkeys.show_hide.as_deref(), Some("CmdOrCtrl+Shift+Space"));
+        assert_eq!(
+            p.hotkeys.show_hide.as_deref(),
+            Some("CmdOrCtrl+Shift+Space")
+        );
         assert_eq!(p.hotkeys.answer.as_deref(), Some("F8"));
         assert_eq!(p.hotkeys.listen.as_deref(), Some("F9"));
         assert_eq!(p.hotkeys.capture.as_deref(), Some("F11"));
@@ -285,7 +290,10 @@ mod tests {
         let p = load_json(
             r#"{"schema_version":2,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":null,"answer":null,"capture":null,"practice":null,"adjust_overlay":null,"navigate_overlay":null}}"#,
         );
-        assert_eq!(p.hotkeys.show_hide.as_deref(), Some("CmdOrCtrl+Shift+Space"));
+        assert_eq!(
+            p.hotkeys.show_hide.as_deref(),
+            Some("CmdOrCtrl+Shift+Space")
+        );
         assert_eq!(p.hotkeys.navigate_overlay, None);
     }
 
@@ -339,7 +347,11 @@ mod tests {
     fn v1_file_with_f6_in_use_leaves_navigate_unbound() {
         let dir = tempfile::tempdir().unwrap();
         let s = PrefsStore::new(dir.path());
-        std::fs::write(s.path(), r#"{"schema_version":1,"hotkeys":{"listen":"F6"}}"#).unwrap();
+        std::fs::write(
+            s.path(),
+            r#"{"schema_version":1,"hotkeys":{"listen":"F6"}}"#,
+        )
+        .unwrap();
         let p = s.load().unwrap();
         assert_eq!(p.hotkeys.listen.as_deref(), Some("F6"));
         assert_eq!(p.hotkeys.navigate_overlay, None);
