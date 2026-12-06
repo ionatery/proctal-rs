@@ -7,6 +7,8 @@ impl Actor {
         if self.practice.is_some() {
             return;
         }
+        // A live answer waiting for a screenshot to decode must not fire inside practice.
+        self.deferred_answer = None;
         let prefs = self.prefs();
         let count = practice::clamp_count(count);
         let req = match practice::questions_request(&prefs, &self.docs(), count, mix.as_ref()) {

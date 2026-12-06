@@ -17,6 +17,7 @@
   import Ring from '../practice/Ring.svelte';
   import { EngineStore } from '../state/engine.svelte';
   import AdjustHint from './AdjustHint.svelte';
+  import NavHint from './NavHint.svelte';
   import './overlay.css';
 
   const store = new EngineStore();
@@ -33,6 +34,15 @@
   let opacity = $state(0.96);
   /** True while the global adjust-overlay shortcut keys are live (set by Rust). */
   let adjusting = $state(false);
+
+  /** True while the global navigate-overlay shortcut keys are live (set by Rust). */
+  let navigating = $state(false);
+  let mainEl: HTMLElement | undefined = $state();
+  /** The control currently highlighted by keyboard navigation (class only, never DOM focus). */
+  let navEl: HTMLElement | null = null;
+  let navIndex = 0;
+  /** True when navigation opened the More popover (so ending the mode closes it again). */
+  let navOpenedMore = false;
 
   let scroller: HTMLDivElement | undefined = $state();
   let following = $state(true);
@@ -69,6 +79,10 @@
     const onAdjust = (e: Event) => (adjusting = (e as CustomEvent<{ active: boolean }>).detail.active);
     window.addEventListener('proctal:opacity', onOpacity);
     window.addEventListener('proctal:adjust', onAdjust);
+    const onNavMode = (e: Event) => ((e as CustomEvent<{ active: boolean }>).detail.active ? startNav() : endNav());
+    const onNav = (e: Event) => void runNav((e as CustomEvent<{ cmd: string }>).detail.cmd);
+    window.addEventListener('proctal:nav-mode', onNavMode);
+    window.addEventListener('proctal:nav', onNav);
     void getPrefs().then((p) => {
       captionsOpen = p.show_captions;
       answerPx = clampAnswerPx(p.answer_font_px);
@@ -85,6 +99,9 @@
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('proctal:opacity', onOpacity);
       window.removeEventListener('proctal:adjust', onAdjust);
+      window.removeEventListener('proctal:nav-mode', onNavMode);
+      window.removeEventListener('proctal:nav', onNav);
+      setNavEl(null);
       offs.forEach((off) => off());
     };
   });
@@ -108,6 +125,87 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
 
+  const moreOpen = () => {
+    try {
+      return !!moreMenu?.matches(':popover-open');
+    } catch {
+      return false;
+    }
+  };
+  /** Rendered and not inside a closed popover. Falls back to a style walk where checkVisibility is missing. */
+  function isVisible(el: HTMLElement): boolean {
+    if (el.checkVisibility) return el.checkVisibility();
+    for (let n: HTMLElement | null = el; n; n = n.parentElement) {
+      if (n.hasAttribute('popover') && !(n === moreMenu && moreOpen())) return false;
+      const st = getComputedStyle(n);
+      if (st.display === 'none' || st.visibility === 'hidden') return false;
+    }
+    return true;
+  }
+  /** Enabled, visible buttons in DOM order: what keyboard navigation can reach. */
+  const navTargets = () =>
+    mainEl ? [...mainEl.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled && isVisible(b)) : [];
+
+  function setNavEl(el: HTMLElement | null) {
+    if (navEl && navEl !== el) navEl.classList.remove('nav-focus');
+    navEl = el;
+    if (el) {
+      el.classList.add('nav-focus');
+      el.scrollIntoView?.({ block: 'nearest' });
+    }
+  }
+  function startNav() {
+    navigating = true;
+    const list = navTargets();
+    const first = mainEl?.querySelector<HTMLElement>('.toolbar .pill.primary') ?? list[0] ?? null;
+    navIndex = first ? Math.max(0, list.indexOf(first as HTMLButtonElement)) : 0;
+    setNavEl(first);
+  }
+  function endNav() {
+    navigating = false;
+    setNavEl(null);
+    if (navOpenedMore) moreMenu?.hidePopover?.();
+    navOpenedMore = false;
+  }
+  async function runNav(cmd: string) {
+    if (!navigating) return;
+    if (cmd === 'up' || cmd === 'down' || cmd === 'pageup' || cmd === 'pagedown' || cmd === 'home' || cmd === 'end') {
+      if (!scroller) return;
+      const page = Math.max(40, scroller.clientHeight * 0.9);
+      const d = { up: -48, down: 48, pageup: -page, pagedown: page, home: -Infinity, end: Infinity }[cmd];
+      if (d < 0) following = false;
+      scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight, scroller.scrollTop + d));
+      return;
+    }
+    const list = navTargets();
+    if (!list.length) return setNavEl(null);
+    const at = navEl ? list.indexOf(navEl as HTMLButtonElement) : -1;
+    const cur = at >= 0 ? at : Math.min(navIndex, list.length - 1);
+    if (cmd === 'next' || cmd === 'prev') {
+      navIndex = (cur + (cmd === 'next' ? 1 : list.length - 1)) % list.length;
+      return setNavEl(list[navIndex]!);
+    }
+    if (cmd !== 'activate') return;
+    const el = list[cur]!;
+    const wasOpen = moreOpen();
+    el.click();
+    if (!navigating) return; // the click ended navigation (Ask takes real focus)
+    await tick();
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    if (!navigating) return;
+    const next = navTargets();
+    if (!wasOpen && moreOpen()) {
+      navOpenedMore = true;
+      const item = moreMenu?.querySelector<HTMLElement>('button:not(:disabled)');
+      navIndex = Math.max(0, next.indexOf(item as HTMLButtonElement));
+      return setNavEl(item ?? null);
+    }
+    if (wasOpen && !moreOpen()) navOpenedMore = false;
+    const still = next.indexOf(el as HTMLButtonElement);
+    navIndex = still >= 0 ? still : Math.min(cur, Math.max(0, next.length - 1));
+    setNavEl(next[navIndex] ?? null);
+  }
+
   /** Run a More-menu action and close the popover. */
   function act(fn: () => unknown) {
     moreMenu?.hidePopover?.();
@@ -122,6 +220,7 @@
   const stepAnswer = (d: number) => void setAnswerFont(clampAnswerPx(answerPx + d));
 
   async function openAsk() {
+    endNav();
     moreMenu?.hidePopover?.();
     // Make the overlay focusable and active first: a non-activating window can't take keys.
     await setEditorFocus(true);
@@ -151,7 +250,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && store.notice && !askOpen && store.dismissNotice()} />
 
-<main class="overlay glass" class:dropping class:adjusting data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px" style:--overlay-opacity={opacity}>
+<main class="overlay glass" class:dropping class:adjusting bind:this={mainEl} data-phase={kind} style:--answer-px="{answerPx}px" style:--caption-px="{captionPx}px" style:--overlay-opacity={opacity}>
   <div class="sr-only" role="status">{phaseLabel}{store.reconnecting.length ? '. Reconnecting' : ''}</div>
   <div class="sr-only" role="status">{answerStatus}</div>
   {#if dropping}
@@ -316,6 +415,9 @@
   </div>
   {#if adjusting}
     <AdjustHint />
+  {/if}
+  {#if navigating}
+    <NavHint />
   {/if}
   {#if !following && store.answer}
     <button class="pill primary jump" onclick={jumpToLatest}>Jump to latest</button>

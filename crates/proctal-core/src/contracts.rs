@@ -153,8 +153,8 @@ pub enum ResponseStructure {
     Star,
 }
 
-/// Global shortcuts as Tauri accelerator strings, e.g. "CmdOrCtrl+Shift+Space".
-/// `None` = unbound.
+/// Global shortcuts as Tauri accelerator strings, e.g. "F8" or "CmdOrCtrl+Shift+Space".
+/// `None` = unbound. Defaults are bare function keys on both platforms.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(default)]
@@ -167,33 +167,29 @@ pub struct HotkeyMap {
     /// Enters "adjust overlay" mode: arrows move, Shift+arrows resize, +/- opacity,
     /// Enter/Esc exits. Arrow keys are registered only while the mode is active.
     pub adjust_overlay: Option<String>,
+    /// Enters "navigate overlay" mode: Tab/Shift+Tab (or arrows) move a highlight between the
+    /// overlay's controls, Enter/Space presses the highlighted one, PageUp/PageDown scroll the
+    /// answer, Esc exits. Keys are registered only while the mode is active; the overlay never
+    /// takes focus.
+    pub navigate_overlay: Option<String>,
 }
 
 impl Default for HotkeyMap {
     fn default() -> Self {
-        let (show_hide, listen, answer, capture, practice) = if cfg!(target_os = "macos") {
-            ("F8", "F9", "F10", "F11", Some("F12"))
-        } else {
-            (
-                "CmdOrCtrl+Shift+Space",
-                "CmdOrCtrl+Shift+F8",
-                "CmdOrCtrl+Shift+Enter",
-                "CmdOrCtrl+Shift+S",
-                None,
-            )
-        };
         Self {
-            show_hide: Some(show_hide.into()),
-            listen: Some(listen.into()),
-            answer: Some(answer.into()),
-            capture: Some(capture.into()),
-            practice: practice.map(str::to_owned),
-            adjust_overlay: Some("CmdOrCtrl+Shift+M".into()),
+            navigate_overlay: Some("F6".into()),
+            adjust_overlay: Some("F7".into()),
+            show_hide: Some("F8".into()),
+            listen: Some("F9".into()),
+            answer: Some("F10".into()),
+            capture: Some("F11".into()),
+            // Windows reserves F12 for the debugger: RegisterHotKey must not use it.
+            practice: cfg!(target_os = "macos").then(|| "F12".to_owned()),
         }
     }
 }
 
-pub const PREFS_SCHEMA_VERSION: u32 = 1;
+pub const PREFS_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

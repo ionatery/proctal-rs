@@ -16,10 +16,17 @@ it('maps the Windows key to Super and arrows to Up/Down', () => {
   expect(captureAccelerator(ev('ArrowUp', { metaKey: true }), false)).toEqual({ ok: true, accelerator: 'Super+Up' });
 });
 
-it('records a bare function key on macOS and keeps the Windows modifier requirement', () => {
-  for (const key of ['F8', 'F9', 'F10', 'F11', 'F12']) {
+it('records a bare function key on macOS and Windows', () => {
+  for (const key of ['F6', 'F7', 'F8', 'F9', 'F10', 'F11']) {
     expect(captureAccelerator(ev(key), true)).toEqual({ ok: true, accelerator: key });
-    expect(captureAccelerator(ev(key), false).ok).toBe(false);
+    expect(captureAccelerator(ev(key), false)).toEqual({ ok: true, accelerator: key });
+  }
+});
+
+it('accepts F12 on macOS but rejects it on Windows, bare or modified', () => {
+  expect(captureAccelerator(ev('F12'), true)).toEqual({ ok: true, accelerator: 'F12' });
+  for (const mods of [{}, { ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true }]) {
+    expect(captureAccelerator(ev('F12', mods), false)).toEqual({ ok: false, reason: 'Windows reserves F12, pick another key.' });
   }
 });
 
@@ -44,7 +51,7 @@ it('formats accelerators per platform', () => {
 });
 
 it('detects duplicates and reserved combinations', () => {
-  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P', adjust_overlay: null };
+  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P', adjust_overlay: null, navigate_overlay: null };
   const c = findConflicts(map);
   expect(Object.keys(c).sort()).toEqual(['answer', 'listen', 'show_hide']);
 });

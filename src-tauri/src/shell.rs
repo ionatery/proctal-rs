@@ -23,7 +23,7 @@ use tauri::WebviewWindow;
 
 use crate::geometry::{clamp_to_monitors, Rect};
 use crate::state::AppState;
-use crate::{adjust, glass, security};
+use crate::{adjust, glass, nav, security};
 
 pub const OVERLAY: &str = "overlay";
 pub const MAIN: &str = "main";
@@ -202,6 +202,21 @@ pub fn notify_adjust(app: &AppHandle, active: bool) {
     }
 }
 
+/// Tells the overlay page that navigate mode started or ended (it shows the key hint).
+pub fn notify_nav_mode(app: &AppHandle, active: bool) {
+    if let Some(w) = app.get_webview_window(OVERLAY) {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('proctal:nav-mode',{{detail:{{active:{active}}}}}))"));
+    }
+}
+
+/// Forwards one navigate-mode command (`next`, `prev`, `activate`, `up`, ...) to the overlay page.
+/// `cmd` must be one of the fixed names from `nav::Cmd::name`.
+pub fn notify_nav(app: &AppHandle, cmd: &str) {
+    if let Some(w) = app.get_webview_window(OVERLAY) {
+        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('proctal:nav',{{detail:{{cmd:'{cmd}'}}}}))"));
+    }
+}
+
 /// Re-reads the OS "reduce transparency" setting (WebKit has no media query for it).
 pub fn refresh_appearance(app: &AppHandle) {
     let Some(state) = app.try_state::<Arc<AppState>>() else {
@@ -323,11 +338,16 @@ fn install_main_close(w: &tauri::WebviewWindow) {
 /// Cancels the engine cleanly, ends adjust mode (releases its global keys), then exits.
 pub fn quit(app: &AppHandle, state: &AppState) {
     adjust::exit(app);
+    nav::exit(app);
     state.engine.shutdown();
     app.exit(0);
 }
 
 pub fn show_main(app: &AppHandle) {
+    // Navigate/adjust keys (Tab, Enter, Space, arrows) are global; release them before the
+    // user starts typing in the main window.
+    crate::nav::exit(app);
+    adjust::exit(app);
     if let Some(w) = app.get_webview_window(MAIN) {
         let _ = w.show();
         let _ = w.unminimize();
@@ -355,6 +375,7 @@ pub fn show_overlay(app: &AppHandle) {
 
 pub fn hide_overlay(app: &AppHandle) {
     adjust::exit(app);
+    nav::exit(app);
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         #[cfg_attr(not(windows), allow(unused_variables))]
@@ -385,6 +406,10 @@ pub fn toggle_overlay(app: &AppHandle) {
 /// `true`: the overlay becomes focusable and takes focus (typing in the editor).
 /// `false`: back to non-activating.
 pub fn set_editor_focus(app: &AppHandle, focused: bool) {
+    if focused {
+        // Globally registered Enter/Tab/Space would hijack typing.
+        nav::exit(app);
+    }
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         #[cfg_attr(not(windows), allow(unused_variables))]

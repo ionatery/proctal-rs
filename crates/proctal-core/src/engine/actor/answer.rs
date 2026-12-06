@@ -3,6 +3,34 @@
 use super::*;
 
 impl Actor {
+    /// The Answer action. Question precedence: typed, a new spoken question, the default image
+    /// prompt when an image arrived since the last answer, the previous question, then the
+    /// default image prompt when images are attached. Attached images always ride along.
+    pub(super) fn answer_now(&mut self, typed: Option<String>) {
+        let has_images = !self.images.is_empty();
+        let fresh_image = self.new_image && has_images && !self.spoken_since_answer;
+        let real = match typed {
+            Some(t) => Some(t),
+            None => self.assembler.take(),
+        };
+        let question = match real {
+            Some(q) => {
+                self.last_question = Some(q.clone());
+                q
+            }
+            None if fresh_image => images::DEFAULT_IMAGE_PROMPT.into(),
+            None => match self.last_question.clone() {
+                Some(q) => q,
+                None if has_images => images::DEFAULT_IMAGE_PROMPT.into(),
+                None if self.system_audio_silent() => {
+                    return self.emit_error(ProctalError::SilentSystemAudio);
+                }
+                None => return self.emit_error(ProctalError::NothingToAnswer),
+            },
+        };
+        self.start_answer(question, has_images);
+    }
+
     pub(super) fn start_answer(&mut self, question: String, use_images: bool) {
         let prefs = self.prefs();
         let provider = match self.providers.answer(&prefs) {
@@ -43,6 +71,10 @@ impl Actor {
         let id = self.next_answer_id;
         self.next_answer_id += 1;
         let cancel = self.root.child_token();
+        self.spoken_since_answer = false;
+        if use_images {
+            self.new_image = false;
+        }
         self.answer = Some(InFlight {
             id,
             cancel: cancel.clone(),

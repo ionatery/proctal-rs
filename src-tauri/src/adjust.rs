@@ -11,7 +11,7 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::geometry::{Rect, MIN_H, MIN_W};
-use crate::shell;
+use crate::{nav, shell};
 use crate::state::AppState;
 
 const STEP: f64 = 20.0;
@@ -142,6 +142,7 @@ pub fn toggle(app: &AppHandle) {
 }
 
 fn enter(app: &AppHandle) {
+    nav::exit(app);
     shell::show_overlay(app);
     let gs = app.global_shortcut();
     let mut registered = Vec::new();

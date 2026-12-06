@@ -18,6 +18,8 @@
 }
 /* Adjust mode: the global arrow-key shortcuts are live; AdjustHint lists them. */
 .overlay.adjusting { outline: 2px dashed var(--ember); outline-offset: -5px; }
+/* Navigate mode: keyboard highlight on the current control (class only; the window never takes focus). */
+.overlay .nav-focus { outline: 2px solid var(--ember); outline-offset: 2px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--ember) 28%, transparent); }
 /* Specificity beats .glass regardless of stylesheet order. */
 .overlay.glass { background: var(--sheen), var(--panel-bg); }
 

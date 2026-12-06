@@ -9,6 +9,7 @@ mod hotkeys;
 mod hub;
 mod images;
 mod logging;
+mod nav;
 mod security;
 mod shell;
 mod state;

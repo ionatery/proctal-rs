@@ -7,7 +7,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::state::AppState;
-use crate::{adjust, shell};
+use crate::{adjust, nav, shell};
 
 #[derive(Clone, Copy)]
 enum Hotkey {
@@ -17,6 +17,7 @@ enum Hotkey {
     Capture,
     Practice,
     AdjustOverlay,
+    NavigateOverlay,
 }
 
 impl Hotkey {
@@ -28,6 +29,7 @@ impl Hotkey {
             Hotkey::Capture => "capture",
             Hotkey::Practice => "practice",
             Hotkey::AdjustOverlay => "adjust overlay",
+            Hotkey::NavigateOverlay => "navigate overlay",
         }
     }
 
@@ -35,11 +37,12 @@ impl Hotkey {
         match self {
             Hotkey::ShowHide => return shell::toggle_overlay(app),
             Hotkey::AdjustOverlay => return adjust::toggle(app),
+            Hotkey::NavigateOverlay => return nav::toggle(app),
             _ => {}
         }
         let state = app.state::<Arc<AppState>>().inner().clone();
         match self {
-            Hotkey::ShowHide | Hotkey::AdjustOverlay => {}
+            Hotkey::ShowHide | Hotkey::AdjustOverlay | Hotkey::NavigateOverlay => {}
             Hotkey::Listen => state.perform(UserAction::ToggleListening),
             Hotkey::Answer => state.perform(UserAction::Answer { typed: None }),
             Hotkey::Practice => state.perform(UserAction::StartPractice {
@@ -66,6 +69,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
     // unregister_all below would drop the adjust keys without telling the overlay.
     adjust::exit(app);
+    nav::exit(app);
     let gs = app.global_shortcut();
     if let Err(e) = gs.unregister_all() {
         tracing::warn!(error = %e, "unregister_all failed");
@@ -77,6 +81,7 @@ pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
         (Hotkey::Capture, &map.capture),
         (Hotkey::Practice, &map.practice),
         (Hotkey::AdjustOverlay, &map.adjust_overlay),
+        (Hotkey::NavigateOverlay, &map.navigate_overlay),
     ];
     let mut failed = Vec::new();
     for (key, acc) in entries {

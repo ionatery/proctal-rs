@@ -230,6 +230,7 @@ impl Actor {
         }
         if let Some(q) = self.assembler.flush(now) {
             self.last_question = Some(q.clone());
+            self.spoken_since_answer = true;
             let auto = self.prefs().auto_answer;
             if auto
                 && self.answer.is_none()
@@ -239,7 +240,8 @@ impl Actor {
                     .is_some_and(|s| s.purpose == Purpose::Live && s.ready)
                 && QuestionAssembler::looks_like_question(&q)
             {
-                self.start_answer(q, false);
+                let with_images = !self.images.is_empty();
+                self.start_answer(q, with_images);
             }
         }
     }

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{quarantine, storage_err, write_atomic};
-use crate::{AppPreferences, ProctalError, Result, PREFS_SCHEMA_VERSION};
+use crate::{AppPreferences, HotkeyMap, ProctalError, Result, PREFS_SCHEMA_VERSION};
 
 pub const FONT_PX_MIN: u8 = 13;
 pub const FONT_PX_MAX: u8 = 24;
@@ -35,6 +35,109 @@ pub fn sanitize_prefs(mut p: AppPreferences) -> Result<AppPreferences> {
     Ok(normalise_prefs(p))
 }
 
+/// The `schema_version` recorded in the file; files that predate versioning count as 0.
+fn schema_version_of(text: &str) -> u64 {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .and_then(|v| v.get("schema_version")?.as_u64())
+        .unwrap_or(0)
+}
+
+/// Hotkey ids in `HotkeyMap` field order.
+const HOTKEY_IDS: [&str; 7] = [
+    "show_hide",
+    "listen",
+    "answer",
+    "capture",
+    "practice",
+    "adjust_overlay",
+    "navigate_overlay",
+];
+
+fn hotkey_ref<'a>(h: &'a HotkeyMap, id: &str) -> &'a Option<String> {
+    match id {
+        "show_hide" => &h.show_hide,
+        "listen" => &h.listen,
+        "answer" => &h.answer,
+        "capture" => &h.capture,
+        "practice" => &h.practice,
+        "adjust_overlay" => &h.adjust_overlay,
+        _ => &h.navigate_overlay,
+    }
+}
+
+fn hotkey_mut<'a>(h: &'a mut HotkeyMap, id: &str) -> &'a mut Option<String> {
+    match id {
+        "show_hide" => &mut h.show_hide,
+        "listen" => &mut h.listen,
+        "answer" => &mut h.answer,
+        "capture" => &mut h.capture,
+        "practice" => &mut h.practice,
+        "adjust_overlay" => &mut h.adjust_overlay,
+        _ => &mut h.navigate_overlay,
+    }
+}
+
+/// The schema 1 default for a shortcut. `None` when there was none (`navigate_overlay`), or when
+/// the schema 1 default was unbound (`practice`, which is matched by "unbound" instead).
+fn previous_default(id: &str) -> Option<&'static str> {
+    match id {
+        "show_hide" => Some("CmdOrCtrl+Shift+Space"),
+        "listen" => Some("CmdOrCtrl+Shift+F8"),
+        "answer" => Some("CmdOrCtrl+Shift+Enter"),
+        "capture" => Some("CmdOrCtrl+Shift+S"),
+        "adjust_overlay" => Some("CmdOrCtrl+Shift+M"),
+        _ => None,
+    }
+}
+
+/// Moves shortcuts still on their schema 1 defaults to the schema 2 defaults (bare F-keys).
+/// Customised values are kept. A migrated shortcut that would now share an accelerator with
+/// another one goes back to its old value, so a migration never creates a duplicate.
+fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
+    let new = HotkeyMap::default();
+    let mut migrated: Vec<(&'static str, Option<String>)> = Vec::new();
+    for id in HOTKEY_IDS {
+        let current = hotkey_ref(h, id);
+        let was_default = match id {
+            // Unbound in schema 1 on both platforms; the new default binds it on macOS only.
+            "practice" => current.is_none(),
+            "navigate_overlay" => false,
+            _ => current.as_deref() == previous_default(id),
+        };
+        let target = hotkey_ref(&new, id).clone();
+        if was_default && *current != target {
+            let old = std::mem::replace(hotkey_mut(h, id), target);
+            migrated.push((id, old));
+        }
+    }
+    for (id, old) in migrated {
+        let Some(value) = hotkey_ref(h, id).clone() else { continue };
+        let clash = HOTKEY_IDS.iter().any(|other| {
+            *other != id
+                && hotkey_ref(h, other)
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case(&value))
+        });
+        if clash {
+            *hotkey_mut(h, id) = old;
+        }
+    }
+    // Schema 1 had no navigate shortcut, so it arrives as the serde default (F6). Leave it
+    // unbound rather than collide with a key the user already chose.
+    if let Some(nav) = h.navigate_overlay.clone() {
+        let clash = HOTKEY_IDS.iter().any(|other| {
+            *other != "navigate_overlay"
+                && hotkey_ref(h, other)
+                    .as_deref()
+                    .is_some_and(|v| v.eq_ignore_ascii_case(&nav))
+        });
+        if clash {
+            h.navigate_overlay = None;
+        }
+    }
+}
+
 pub struct PrefsStore {
     path: PathBuf,
 }
@@ -63,7 +166,12 @@ impl PrefsStore {
             Err(e) => return Err(storage_err("read preferences", e)),
         };
         match serde_json::from_str::<AppPreferences>(&text) {
-            Ok(p) => Ok(normalise_prefs(p)),
+            Ok(mut p) => {
+                if schema_version_of(&text) < 2 {
+                    migrate_hotkeys_from_v1(&mut p.hotkeys);
+                }
+                Ok(normalise_prefs(p))
+            }
             Err(_) => {
                 quarantine(&self.path);
                 Ok(AppPreferences::default())
@@ -132,6 +240,55 @@ mod tests {
         assert!(!p.screen_share_privacy);
     }
 
+    fn load_json(json: &str) -> AppPreferences {
+        let dir = tempfile::tempdir().unwrap();
+        let s = PrefsStore::new(dir.path());
+        std::fs::write(s.path(), json).unwrap();
+        s.load().unwrap()
+    }
+
+    #[test]
+    fn schema_one_defaults_migrate_to_function_keys() {
+        let p = load_json(
+            r#"{"schema_version":1,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":"CmdOrCtrl+Shift+F8","answer":"CmdOrCtrl+Shift+Enter","capture":"CmdOrCtrl+Shift+S","practice":null,"adjust_overlay":"CmdOrCtrl+Shift+M"}}"#,
+        );
+        assert_eq!(p.hotkeys, HotkeyMap::default());
+        assert_eq!(p.hotkeys.navigate_overlay.as_deref(), Some("F6"));
+        assert_eq!(p.hotkeys.practice.is_some(), cfg!(target_os = "macos"));
+        assert_eq!(p.schema_version, PREFS_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn customised_binding_is_kept_during_migration() {
+        let p = load_json(
+            r#"{"schema_version":1,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":"CmdOrCtrl+Alt+9","answer":"CmdOrCtrl+Shift+Enter","capture":"CmdOrCtrl+Shift+S","practice":null,"adjust_overlay":"CmdOrCtrl+Shift+M"}}"#,
+        );
+        assert_eq!(p.hotkeys.listen.as_deref(), Some("CmdOrCtrl+Alt+9"));
+        assert_eq!(p.hotkeys.show_hide.as_deref(), Some("F8"));
+        assert_eq!(p.hotkeys.answer.as_deref(), Some("F10"));
+    }
+
+    #[test]
+    fn migration_that_would_duplicate_an_accelerator_is_reverted() {
+        // show_hide's new default F8 is already taken by a customised answer.
+        let p = load_json(
+            r#"{"schema_version":1,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":"CmdOrCtrl+Shift+F8","answer":"F8","capture":"CmdOrCtrl+Shift+S","practice":null,"adjust_overlay":"CmdOrCtrl+Shift+M"}}"#,
+        );
+        assert_eq!(p.hotkeys.show_hide.as_deref(), Some("CmdOrCtrl+Shift+Space"));
+        assert_eq!(p.hotkeys.answer.as_deref(), Some("F8"));
+        assert_eq!(p.hotkeys.listen.as_deref(), Some("F9"));
+        assert_eq!(p.hotkeys.capture.as_deref(), Some("F11"));
+    }
+
+    #[test]
+    fn current_schema_files_are_not_migrated() {
+        let p = load_json(
+            r#"{"schema_version":2,"hotkeys":{"show_hide":"CmdOrCtrl+Shift+Space","listen":null,"answer":null,"capture":null,"practice":null,"adjust_overlay":null,"navigate_overlay":null}}"#,
+        );
+        assert_eq!(p.hotkeys.show_hide.as_deref(), Some("CmdOrCtrl+Shift+Space"));
+        assert_eq!(p.hotkeys.navigate_overlay, None);
+    }
+
     #[test]
     fn sanitize_trims_validates_and_clamps() {
         let p = AppPreferences {
@@ -176,6 +333,16 @@ mod tests {
         assert_eq!((high.caption_font_px, high.ui_scale_pct), (18, 130));
         let ok = AppPreferences::default();
         assert_eq!((ok.caption_font_px, ok.ui_scale_pct), (13, 100));
+    }
+
+    #[test]
+    fn v1_file_with_f6_in_use_leaves_navigate_unbound() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = PrefsStore::new(dir.path());
+        std::fs::write(s.path(), r#"{"schema_version":1,"hotkeys":{"listen":"F6"}}"#).unwrap();
+        let p = s.load().unwrap();
+        assert_eq!(p.hotkeys.listen.as_deref(), Some("F6"));
+        assert_eq!(p.hotkeys.navigate_overlay, None);
     }
 
     #[test]
