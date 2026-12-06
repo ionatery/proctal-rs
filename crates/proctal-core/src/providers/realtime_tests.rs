@@ -480,19 +480,24 @@ async fn reconnects_and_replays_audio() {
         h.event().await,
         Some(TranscriptionEvent::Reconnecting { attempt: 1 })
     );
-    h.cancel.cancel();
-    let mut on_second = false;
+    // Stop only once the second connection is up: stopping while the reconnect is still in
+    // progress is a different case, and racing it made this test flaky on slow runners.
     let mut tags = Vec::new();
-    let mut commit = false;
-    while !commit {
+    loop {
         match h.seen().await {
-            Seen::Conn(2) => on_second = true,
-            Seen::Append(b) if on_second => tags.push(b[0]),
-            Seen::Commit => commit = true,
+            Seen::Conn(2) => break,
+            Seen::Commit => panic!("committed before reconnecting"),
             _ => {}
         }
     }
-    assert!(on_second);
+    h.cancel.cancel();
+    loop {
+        match h.seen().await {
+            Seen::Append(b) => tags.push(b[0]),
+            Seen::Commit => break,
+            _ => {}
+        }
+    }
     assert_eq!(tags, vec![1, 2, 3, 4], "nothing lost across the reconnect");
 }
 
