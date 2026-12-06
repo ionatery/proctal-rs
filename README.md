@@ -28,7 +28,7 @@ Settings → Shortcuts):
 | F8 | Show or hide the overlay |
 | F9 | Start or stop listening |
 | F10 | Answer: uses the latest spoken question together with any attached screenshots |
-| F11 (Windows), F5 (macOS) | Capture the display the pointer is on and attach it (up to 6 screenshots). macOS keeps F11 for Show Desktop |
+| F11 (Windows), F5 (macOS) | Capture the display the pointer is on and attach it (up to 6 screenshots). Proctal's own windows are left out, so the model sees what is underneath. macOS keeps F11 for Show Desktop |
 | F12 | Start a practice session (macOS only; Windows reserves F12, so it is unbound there) |
 
 Global shortcuts take the key from every other app while Proctal runs (for example F11
@@ -163,8 +163,8 @@ in the tauri-plugin-updater 2.12 schema, and whether `tauri build` fails when
 
 - The overlay is click-through and see-through by default: the mouse reaches the
   window underneath, and the overlay never takes keyboard focus from the app you are
-  working in. Press F4 to click, drag, resize, drop images or type in it; press F4 or
-  Esc again to go back. Navigate (F6) and adjust (F7) mode work without it. On macOS the
+  working in. Press F4 to click, drag, resize or type in it (paste images with
+  Ctrl+V / Cmd+V there, or use Capture); press F4 or Esc again to go back. Navigate (F6) and adjust (F7) mode work without it. On macOS the
   overlay is a non-activating panel, so your app stays frontmost even while you type.
   On Windows typing needs the foreground, so focus mode takes it and hands it back to
   your app when the mode ends.

@@ -12,6 +12,7 @@
     "allow-subscribe-levels",
     "allow-get-prefs",
     "allow-open-link",
+    "allow-copy-text",
     "allow-capture-screen",
     "allow-add-image",
     "allow-set-editor-focus",

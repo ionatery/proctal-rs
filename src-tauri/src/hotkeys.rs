@@ -56,8 +56,9 @@ impl Hotkey {
                 mix: None,
             }),
             Hotkey::Capture => {
+                let app = app.clone();
                 tauri::async_runtime::spawn(async move {
-                    if let Err(e) = crate::commands::capture_into_engine(&state).await {
+                    if let Err(e) = crate::commands::capture_into_engine(&app, &state).await {
                         tracing::warn!(error = %e, "hotkey capture failed");
                     }
                 });

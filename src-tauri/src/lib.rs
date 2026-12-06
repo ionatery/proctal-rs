@@ -65,6 +65,7 @@ pub fn run() {
             commands::show_context_menu,
             commands::get_image_bytes,
             commands::reorder_images,
+            commands::copy_text,
         ])
         .on_menu_event(|app, ev| commands::on_menu_event(app, ev.id().as_ref()))
         .setup(|app| {

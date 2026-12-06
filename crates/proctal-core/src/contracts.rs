@@ -346,6 +346,11 @@ pub enum UserAction {
     #[serde(skip)]
     #[ts(skip)]
     AddImage(Bytes),
+    /// Re-attaches an image that was already attached (reordering). Unlike `AddImage` it does
+    /// not count as a new screenshot when choosing what the answer shortcut answers.
+    #[serde(skip)]
+    #[ts(skip)]
+    ReAddImage(Bytes),
     RemoveImage {
         id: Uuid,
     },

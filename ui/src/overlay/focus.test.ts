@@ -52,3 +52,29 @@ it('Enter on Ask in navigate mode starts focus mode', async () => {
   focusMode(false);
   unmount(app);
 });
+
+it('Esc ends focus mode even when a button has the keyboard focus', async () => {
+  const { target, app } = await open();
+  focusMode(true);
+  await expect.poll(() => target.querySelector('main.overlay')!.classList.contains('focus-mode')).toBe(true);
+  button(target, 'Capture').focus();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await expect.poll(() => target.querySelector('main.overlay')!.classList.contains('focus-mode')).toBe(false);
+  unmount(app);
+});
+
+it('opening the follow-up box types there in focus mode, and a blur keeps the mode', async () => {
+  const { target, app } = await open();
+  button(target, 'Answer').click();
+  await expect.poll(() => target.querySelector('.followups .fake'), { timeout: 8000 }).toBeTruthy();
+  target.querySelector<HTMLButtonElement>('.followups .fake')!.click();
+  const input = () => target.querySelector<HTMLInputElement>('.ask-fu input');
+  await expect.poll(() => document.activeElement === input()).toBe(true);
+  expect(target.querySelector('.ask')).toBeNull(); // the follow-up field, not the Ask box
+  expect(target.querySelector('main.overlay')!.classList.contains('focus-mode')).toBe(true);
+  input()!.blur();
+  await expect.poll(() => input()).toBeNull();
+  expect(target.querySelector('main.overlay')!.classList.contains('focus-mode')).toBe(true);
+  focusMode(false);
+  unmount(app);
+}, 15000);

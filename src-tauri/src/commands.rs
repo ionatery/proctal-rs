@@ -110,9 +110,23 @@ pub async fn test_connection(state: S<'_>, prefs: AppPreferences, target: TestTa
     }
 }
 
+/// Copies text (a code block) to the clipboard from Rust: the webview's clipboard refuses
+/// writes while the non-activating overlay has no focus.
+#[tauri::command]
+pub fn copy_text(app: AppHandle, text: String) -> Res<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    if text.len() > 1_000_000 {
+        return Err("That text is too long to copy.".into());
+    }
+    app.clipboard().write_text(text).map_err(msg)
+}
+
 /// Re-validates (https / mailto only), then asks before opening in the default app.
 #[tauri::command]
 pub fn open_link(app: AppHandle, url: String) -> Res<()> {
+    // The dialog is answered with Enter/Esc/Tab, which navigate and adjust mode hold globally.
+    crate::nav::exit(&app);
+    crate::adjust::exit(&app);
     let url =
         security::validate_link(&url).ok_or_else(|| "That link type isn't allowed.".to_string())?;
     let target = url.to_string();
@@ -168,20 +182,30 @@ pub fn secret_has(state: S<'_>, account: String) -> Res<bool> {
 
 /// Captures the display under the pointer and hands the JPEG to the engine
 /// (`AddImage`); the thumbnail comes back as `EngineEvent::Images`.
-pub async fn capture_into_engine(state: &AppState) -> Result<(), ProctalError> {
-    let att = state
-        .platform
-        .capture
-        .capture_display_under_pointer()
-        .await?;
+/// Screenshots the display under the pointer into the engine. Proctal's own windows are left
+/// out (the model should see what is underneath): macOS filters them in the capture itself;
+/// Windows hides them from capture for the moment of the screenshot.
+pub async fn capture_into_engine(app: &AppHandle, state: &AppState) -> Result<(), ProctalError> {
+    #[cfg(windows)]
+    {
+        shell::exclude_own_windows_from_capture(app, true).await;
+        // The affinity change takes effect on the next composition.
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+    let att = state.platform.capture.capture_display_under_pointer().await;
+    #[cfg(windows)]
+    shell::exclude_own_windows_from_capture(app, false).await;
+    let att = att?;
     state.hub.images.push_pending(att.jpeg.to_vec());
     state.perform(UserAction::AddImage(att.jpeg));
     Ok(())
 }
 
 #[tauri::command]
-pub async fn capture_screen(state: S<'_>) -> Res<()> {
-    capture_into_engine(&state).await.map_err(msg)
+pub async fn capture_screen(app: AppHandle, state: S<'_>) -> Res<()> {
+    capture_into_engine(&app, &state).await.map_err(msg)
 }
 
 /// Raw request body = image bytes (PNG, JPEG or WebP), from a paste or a drop. The engine
@@ -231,7 +255,7 @@ pub fn reorder_images(state: S<'_>, ids: Vec<String>) -> Res<()> {
     }
     for (_, bytes) in stored {
         state.hub.images.push_pending(bytes.as_ref().clone());
-        state.perform(UserAction::AddImage(bytes.as_ref().clone().into()));
+        state.perform(UserAction::ReAddImage(bytes.as_ref().clone().into()));
     }
     Ok(())
 }

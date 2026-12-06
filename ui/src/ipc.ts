@@ -192,6 +192,12 @@ export async function showContextMenu(hasSelection: boolean): Promise<void> {
   await invoke(COMMANDS.showContextMenu, { hasSelection });
 }
 
+/** Copies text to the clipboard through Rust (works without webview focus). */
+export async function copyText(text: string): Promise<void> {
+  if (!inTauri()) return navigator.clipboard.writeText(text);
+  await invoke('copy_text', { text });
+}
+
 /** Turns overlay focus mode on or off; Rust answers with a `proctal:focus-mode` event. */
 export async function setEditorFocus(focused: boolean): Promise<void> {
   if (!inTauri()) {

@@ -1308,6 +1308,24 @@ async fn answer_shortcut_uses_attached_images_with_typed_or_default_questions() 
     assert_eq!(h.answers.request(3).images.len(), 2);
 }
 
+#[tokio::test(start_paused = true)]
+async fn reordering_images_is_not_a_new_screenshot_for_the_answer_shortcut() {
+    let mut h = H::new();
+    h.act(UserAction::AddImage(png(40)));
+    h.act(answer("What is on screen?"));
+    h.until(is_done).await;
+    assert_eq!(h.answers.request(0).images.len(), 1);
+    // A reorder re-adds images that were already attached: the shortcut still repeats the
+    // last question instead of switching to the "explain this screenshot" prompt.
+    h.act(UserAction::ReAddImage(png(40)));
+    h.until(|e| matches!(e, EngineEvent::Images(t) if t.len() == 2))
+        .await;
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert_eq!(started(&ev).unwrap().1, "What is on screen?");
+    assert_eq!(h.answers.request(1).images.len(), 2);
+}
+
 /// Slow enough to decode that a back-to-back Answer is guaranteed to arrive first.
 fn big_png() -> bytes::Bytes {
     let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(3000, 3000, |x, y| {

@@ -46,7 +46,7 @@
 <section class="card">
   <h2>Position and size</h2>
   <p class="status" style="margin:0">
-    Drag the top bar to move the overlay and drag an edge to resize it; Proctal remembers where you left it.
+    The overlay lets clicks through to the app underneath. Press the "Interact with the overlay" shortcut first, then drag the top bar to move it or drag an edge to resize it; Proctal remembers where you left it.
     {#if adjust}
       To fine-tune without the mouse, press <kbd>{formatAccelerator(adjust, mac)}</kbd>, then use the arrow keys to move, Shift and the arrows to resize, + or - for opacity, and [ or ] for the answer text size.
       Enter or Escape finishes (it also ends by itself after 10 seconds).

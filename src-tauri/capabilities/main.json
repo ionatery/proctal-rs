@@ -16,6 +16,7 @@
     "allow-secret-has",
     "allow-test-connection",
     "allow-open-link",
+    "allow-copy-text",
     "allow-add-image",
     "allow-quit-app",
     "allow-list-devices",
