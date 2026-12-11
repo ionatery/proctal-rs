@@ -137,6 +137,14 @@ impl Practice {
     }
 }
 
+/// An answer waiting for screenshots that are still being decoded.
+enum Deferred {
+    /// The Answer action, with its typed question if any.
+    Answer(Option<String>),
+    /// "Answer from images": the screenshots only.
+    ImagesOnly,
+}
+
 pub(crate) struct Actor {
     audio: Arc<dyn AudioSourceFactory>,
     providers: Arc<dyn ProviderFactory>,
@@ -174,8 +182,8 @@ pub(crate) struct Actor {
     new_image: bool,
     /// A spoken question was finalised since the last answer started.
     spoken_since_answer: bool,
-    /// An answer requested while images were still decoding; holds its typed question, if any.
-    deferred_answer: Option<Option<String>>,
+    /// An answer requested while images were still decoding.
+    deferred_answer: Option<Deferred>,
     practice: Option<Practice>,
     levels: Levels,
     last_level_emit: Option<Instant>,
@@ -384,9 +392,12 @@ impl Actor {
                     Err(e) => self.emit_error(e),
                 }
                 if self.pending_images == 0 {
-                    if let Some(typed) = self.deferred_answer.take() {
+                    if let Some(deferred) = self.deferred_answer.take() {
                         if self.practice.is_none() {
-                            self.answer_now(typed);
+                            match deferred {
+                                Deferred::Answer(typed) => self.answer_now(typed),
+                                Deferred::ImagesOnly => self.answer_images_only(),
+                            }
                         }
                     }
                 }
@@ -428,7 +439,7 @@ impl Actor {
                     .filter(|t| !t.is_empty());
                 if self.pending_images > 0 {
                     // A screenshot is still being decoded: answer once it lands so it rides along.
-                    self.deferred_answer = Some(typed);
+                    self.deferred_answer = Some(Deferred::Answer(typed));
                     return;
                 }
                 self.answer_now(typed);
@@ -442,10 +453,10 @@ impl Actor {
                     return;
                 }
                 if self.pending_images > 0 {
-                    self.deferred_answer = Some(None);
+                    self.deferred_answer = Some(Deferred::ImagesOnly);
                     return;
                 }
-                self.answer_now(None);
+                self.answer_images_only();
             }
             UserAction::Cancel => {
                 self.deferred_answer = None;
@@ -486,7 +497,7 @@ impl Actor {
                 {
                     return;
                 }
-                self.start_answer(text, false);
+                self.start_answer(text, false, true);
             }
             UserAction::StartPractice { count, mix } => self.start_practice(count, mix),
             UserAction::SubmitPracticeAnswer => self.submit_practice_answer(),

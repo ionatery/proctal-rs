@@ -21,4 +21,9 @@ navigate_overlay: string | null,
  * Toggles "overlay focus mode": while on, the overlay accepts typing (it is otherwise
  * non-activating and never takes keyboard focus). Transient: the mode itself is never saved.
  */
-focus_overlay: string | null, };
+focus_overlay: string | null, 
+/**
+ * Answers from the attached screenshots only, ignoring any spoken question ("Answer from
+ * images" in the overlay's more menu).
+ */
+answer_images: string | null, };

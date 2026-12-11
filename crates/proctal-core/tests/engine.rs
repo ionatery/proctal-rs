@@ -1364,6 +1364,38 @@ async fn spoken_question_plus_image_answers_the_spoken_question_with_the_image()
 }
 
 #[tokio::test(start_paused = true)]
+async fn answer_from_images_ignores_the_spoken_question_and_keeps_it_for_later() {
+    let mut h = H::with(AudioCfg::default(), base_prefs());
+    h.start_listening().await;
+    h.trans.final_(I, "a", "What is a mutex?");
+    h.settle(2000).await;
+    // No image yet: an error, and the spoken question is untouched.
+    h.act(UserAction::AnswerImages);
+    h.until(|e| matches!(e, EngineEvent::Error(ProctalError::Unsupported(_))))
+        .await;
+    h.act(UserAction::AddImage(png(40)));
+    // Straight away, while the image may still be decoding: the answer waits for it.
+    h.act(UserAction::AnswerImages);
+    let ev = h.until(is_done).await;
+    assert!(started(&ev)
+        .unwrap()
+        .1
+        .starts_with("Explain what this shows"));
+    let req = h.answers.request(0);
+    assert_eq!(req.images.len(), 1);
+    assert!(
+        !req.messages.iter().any(|m| m.text.contains("mutex")),
+        "the spoken question and captions must not be sent: {:?}",
+        req.messages
+    );
+    // The spoken question was not consumed: the Answer shortcut still answers it.
+    h.act(UserAction::Answer { typed: None });
+    let ev = h.until(is_done).await;
+    assert_eq!(started(&ev).unwrap().1, "What is a mutex?");
+    assert_eq!(h.answers.request(1).images.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
 async fn answer_during_image_decode_waits_for_the_image() {
     let mut h = H::new();
     h.act(UserAction::AddImage(big_png()));
