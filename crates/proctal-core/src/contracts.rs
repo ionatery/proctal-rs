@@ -175,12 +175,16 @@ pub struct HotkeyMap {
     /// Toggles "overlay focus mode": while on, the overlay accepts typing (it is otherwise
     /// non-activating and never takes keyboard focus). Transient: the mode itself is never saved.
     pub focus_overlay: Option<String>,
+    /// Answers from the attached screenshots only, ignoring any spoken question ("Answer from
+    /// images" in the overlay's more menu).
+    pub answer_images: Option<String>,
 }
 
 impl Default for HotkeyMap {
     fn default() -> Self {
         Self {
             focus_overlay: Some("F4".into()),
+            answer_images: Some("F3".into()),
             navigate_overlay: Some("F6".into()),
             adjust_overlay: Some("F7".into()),
             show_hide: Some("F8".into()),

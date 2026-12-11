@@ -51,7 +51,7 @@ it('formats accelerators per platform', () => {
 });
 
 it('detects duplicates and reserved combinations', () => {
-  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P', adjust_overlay: null, navigate_overlay: null, focus_overlay: null };
+  const map = { show_hide: 'CmdOrCtrl+Shift+Space', listen: 'cmdorctrl+shift+space', answer: 'CmdOrCtrl+C', capture: null, practice: 'CmdOrCtrl+Shift+P', adjust_overlay: null, navigate_overlay: null, focus_overlay: null, answer_images: null };
   const c = findConflicts(map);
   expect(Object.keys(c).sort()).toEqual(['answer', 'listen', 'show_hide']);
 });

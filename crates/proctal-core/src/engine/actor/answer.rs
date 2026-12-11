@@ -28,10 +28,19 @@ impl Actor {
                 None => return self.emit_error(ProctalError::NothingToAnswer),
             },
         };
-        self.start_answer(question, has_images);
+        self.start_answer(question, has_images, true);
     }
 
-    pub(super) fn start_answer(&mut self, question: String, use_images: bool) {
+    /// "Answer from images": the attached screenshots and nothing else. A pending spoken
+    /// question stays for the next Answer, and the recent captions are not sent as context.
+    pub(super) fn answer_images_only(&mut self) {
+        if self.images.is_empty() {
+            return self.emit_error(ProctalError::Unsupported("Add an image first".into()));
+        }
+        self.start_answer(images::DEFAULT_IMAGE_PROMPT.into(), true, false);
+    }
+
+    pub(super) fn start_answer(&mut self, question: String, use_images: bool, with_captions: bool) {
         let prefs = self.prefs();
         let provider = match self.providers.answer(&prefs) {
             Ok(p) => p,
@@ -52,7 +61,11 @@ impl Actor {
             crate::prompt::RouteKind::Deep => 6_000,
         };
         let passages = ContextRetriever::new(&docs).retrieve(&question, budget);
-        let captions = self.buffer.recent_text(RECENT_CAPTION_TURNS);
+        let captions = if with_captions {
+            self.buffer.recent_text(RECENT_CAPTION_TURNS)
+        } else {
+            String::new()
+        };
         let mut messages = self.conversation.messages();
         messages.push(ChatMessage {
             role: Role::User,

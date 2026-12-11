@@ -19,6 +19,7 @@ enum Hotkey {
     AdjustOverlay,
     NavigateOverlay,
     FocusOverlay,
+    AnswerImages,
 }
 
 impl Hotkey {
@@ -32,6 +33,7 @@ impl Hotkey {
             Hotkey::AdjustOverlay => "adjust overlay",
             Hotkey::NavigateOverlay => "navigate overlay",
             Hotkey::FocusOverlay => "overlay focus mode",
+            Hotkey::AnswerImages => "answer from images",
         }
     }
 
@@ -49,6 +51,7 @@ impl Hotkey {
             | Hotkey::AdjustOverlay
             | Hotkey::NavigateOverlay
             | Hotkey::FocusOverlay => {}
+            Hotkey::AnswerImages => state.perform(UserAction::AnswerImages),
             Hotkey::Listen => state.perform(UserAction::ToggleListening),
             Hotkey::Answer => state.perform(UserAction::Answer { typed: None }),
             Hotkey::Practice => state.perform(UserAction::StartPractice {
@@ -90,6 +93,7 @@ pub fn apply(app: &AppHandle, map: &HotkeyMap) -> Result<(), String> {
         (Hotkey::AdjustOverlay, &map.adjust_overlay),
         (Hotkey::NavigateOverlay, &map.navigate_overlay),
         (Hotkey::FocusOverlay, &map.focus_overlay),
+        (Hotkey::AnswerImages, &map.answer_images),
     ];
     let mut failed = Vec::new();
     for (key, acc) in entries {

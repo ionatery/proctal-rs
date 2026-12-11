@@ -11,6 +11,7 @@
     { id: 'listen', label: 'Start or stop listening', hint: '' },
     { id: 'answer', label: 'Answer the last question', hint: '' },
     { id: 'capture', label: 'Capture the screen', hint: '' },
+    { id: 'answer_images', label: 'Answer from the images only', hint: 'Answers from the attached screenshots and ignores any spoken question. The Answer key combines both.' },
     { id: 'practice', label: 'Start a practice session', hint: '' },
     { id: 'navigate_overlay', label: 'Navigate the overlay', hint: 'Then Tab or the arrows move between buttons, Enter presses, Page Up/Down scroll, Esc finishes.' },
     { id: 'focus_overlay', label: 'Interact with the overlay', hint: 'Makes the overlay clickable and lets you type in it; press again (or Esc) to finish. Otherwise clicks pass through it to the app underneath, and it never takes focus.' },

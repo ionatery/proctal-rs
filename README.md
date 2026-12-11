@@ -22,6 +22,7 @@ Settings → Shortcuts):
 
 | Key | Action |
 | --- | --- |
+| F3 | Answer from the attached screenshots only, ignoring any spoken question (the "Answer from images" menu item) |
 | F4 | Interact with the overlay on or off: it becomes clickable and the Ask box (or an open follow-up box) takes typing; Enter sends, Esc finishes. Otherwise clicks pass through the overlay and it never takes focus |
 | F6 | Navigate the overlay: Tab / → next button, Shift+Tab / ← previous, Enter / Space press, ↑ ↓ PgUp PgDn Home End scroll the answer, Esc done |
 | F7 | Adjust the overlay: arrows move, Shift+arrows resize, + / − opacity (see-through), [ / ] text size, Enter / Esc done |

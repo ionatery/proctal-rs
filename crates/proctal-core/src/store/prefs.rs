@@ -44,7 +44,7 @@ fn schema_version_of(text: &str) -> u64 {
 }
 
 /// Hotkey ids in `HotkeyMap` field order.
-const HOTKEY_IDS: [&str; 8] = [
+const HOTKEY_IDS: [&str; 9] = [
     "show_hide",
     "listen",
     "answer",
@@ -53,11 +53,12 @@ const HOTKEY_IDS: [&str; 8] = [
     "adjust_overlay",
     "navigate_overlay",
     "focus_overlay",
+    "answer_images",
 ];
 
 /// Shortcuts added after the first release. A file written before one existed gets its serde
 /// default, which is left unbound if the user already uses that key elsewhere.
-const LATER_HOTKEY_IDS: [&str; 2] = ["navigate_overlay", "focus_overlay"];
+const LATER_HOTKEY_IDS: [&str; 3] = ["navigate_overlay", "focus_overlay", "answer_images"];
 
 fn hotkey_ref<'a>(h: &'a HotkeyMap, id: &str) -> &'a Option<String> {
     match id {
@@ -68,7 +69,8 @@ fn hotkey_ref<'a>(h: &'a HotkeyMap, id: &str) -> &'a Option<String> {
         "practice" => &h.practice,
         "adjust_overlay" => &h.adjust_overlay,
         "navigate_overlay" => &h.navigate_overlay,
-        _ => &h.focus_overlay,
+        "focus_overlay" => &h.focus_overlay,
+        _ => &h.answer_images,
     }
 }
 
@@ -81,12 +83,13 @@ fn hotkey_mut<'a>(h: &'a mut HotkeyMap, id: &str) -> &'a mut Option<String> {
         "practice" => &mut h.practice,
         "adjust_overlay" => &mut h.adjust_overlay,
         "navigate_overlay" => &mut h.navigate_overlay,
-        _ => &mut h.focus_overlay,
+        "focus_overlay" => &mut h.focus_overlay,
+        _ => &mut h.answer_images,
     }
 }
 
 /// The schema 1 default for a shortcut. `None` when there was none (`navigate_overlay`,
-/// `focus_overlay`), or when
+/// `focus_overlay`, `answer_images`), or when
 /// the schema 1 default was unbound (`practice`, which is matched by "unbound" instead).
 fn previous_default(id: &str) -> Option<&'static str> {
     match id {
@@ -110,7 +113,7 @@ fn migrate_hotkeys_from_v1(h: &mut HotkeyMap) {
         let was_default = match id {
             // Unbound in schema 1 on both platforms; the new default binds it on macOS only.
             "practice" => current.is_none(),
-            "navigate_overlay" | "focus_overlay" => false,
+            "navigate_overlay" | "focus_overlay" | "answer_images" => false,
             // Schema 1 on macOS shipped F11 for capture, which macOS reserves for Show Desktop.
             "capture" if cfg!(target_os = "macos") && current.as_deref() == Some("F11") => true,
             _ => current.as_deref() == previous_default(id),
@@ -405,6 +408,17 @@ mod tests {
         // Saved explicitly: kept as is.
         let p = load_json(r#"{"schema_version":2,"hotkeys":{"focus_overlay":null}}"#);
         assert_eq!(p.hotkeys.focus_overlay, None);
+    }
+
+    #[test]
+    fn answer_images_shortcut_defaults_to_f3_unless_taken() {
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"listen":"F9"}}"#);
+        assert_eq!(p.hotkeys.answer_images.as_deref(), Some("F3"));
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"capture":"F3"}}"#);
+        assert_eq!(p.hotkeys.capture.as_deref(), Some("F3"));
+        assert_eq!(p.hotkeys.answer_images, None);
+        let p = load_json(r#"{"schema_version":2,"hotkeys":{"answer_images":"F2"}}"#);
+        assert_eq!(p.hotkeys.answer_images.as_deref(), Some("F2"));
     }
 
     #[test]

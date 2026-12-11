@@ -241,7 +241,7 @@ impl Actor {
                 && QuestionAssembler::looks_like_question(&q)
             {
                 let with_images = !self.images.is_empty();
-                self.start_answer(q, with_images);
+                self.start_answer(q, with_images, true);
             }
         }
     }

@@ -18,7 +18,8 @@ Apple silicon, macOS 14.2 or later.
 
 ## Before testing the keyboard shortcuts
 
-The defaults are bare function keys: F4 focus mode (type in the overlay), F5 capture,
+The defaults are bare function keys: F3 answer from images only, F4 interact with the
+overlay (type in it), F5 capture,
 F6 navigate, F7 adjust, F8 show/hide,
 F9 listen, F10 answer, F12 practice. (Capture is F5 rather than F11 because macOS keeps F11
 for Show Desktop.)
@@ -39,7 +40,7 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 - [ ] Permissions step: microphone meter moves when you speak; system audio meter moves when
       a video plays.
 - [ ] Shortcuts page shows F4 for "Interact with the overlay", F5 for Capture and F6–F10, F12 for
-      the rest; recording a bare F-key (e.g. F3) is accepted, and choosing a key already used
+      the rest; recording a bare F-key (e.g. F2) is accepted, and choosing a key already used
       by another row is flagged as a conflict.
 
 **Global shortcuts (with TextEdit focused the whole time)**
@@ -48,6 +49,8 @@ Tick each line; anything that fails, note what you pressed and what you saw.
 - [ ] F5 attaches a screenshot; open it (click the thumbnail): colours look right (no
       red/blue swap) and the Proctal overlay is NOT in it of the display the pointer is on ("1 of 6" under captions).
 - [ ] F10 with only a screenshot: answer explains the screenshot.
+- [ ] F3 after a spoken question plus a screenshot: the answer is about the screenshot only
+      (F10 would address the spoken question too). F3 with no screenshot: "Add an image first".
 - [ ] Play a video asking a question, then F5 and F10 quickly: the answer addresses the
       spoken question and uses the screenshot.
 - [ ] F10 with nothing heard and no screenshot: "nothing to answer" style notice.
